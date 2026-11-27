@@ -43,8 +43,10 @@ export type Server = {
     nvidia_container_toolkit?: boolean;
     gpus?: Gpu[];
     warnings?: string[];
+    model_cache?: CachedModel[];
   };
 };
+export type CachedModel = { repo: string; commit: string; bytes: string | number; complete: boolean; in_use: boolean };
 export type Project = { id: string; slug: string; name: string; environments: string[] };
 export type Deployment = {
   id: string;
@@ -69,9 +71,76 @@ export type Service = {
   spec: Record<string, unknown>;
   status: string;
   endpoint?: string;
+  gateway?: { model: string; status: GatewayStatus; error: string; base_url: string };
   created_at: string;
   deployments?: Deployment[];
 };
+
+export type GatewayStatus = "registered" | "unreachable" | "error" | "pending" | "disabled";
+export type Gateway = { configured: boolean; healthy?: boolean; error?: string; public_url: string; usage_tracking: boolean };
+
+export type ApiKey = {
+  id: string;
+  project: string;
+  name: string;
+  prefix: string;
+  rpm_limit: number | null;
+  tpm_limit: number | null;
+  max_parallel: number | null;
+  max_budget: number | null;
+  budget_duration: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+  requests: number;
+  total_tokens: number;
+  spend: number;
+  last_used_at: string | null;
+};
+
+export type UsageRow = {
+  key?: string;
+  name?: string;
+  project?: string;
+  requests: number;
+  errors: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  spend: number;
+};
+export type Usage = { days: number; project: string; tracking: boolean; totals: UsageRow; by_day: UsageRow[]; by_model: UsageRow[]; by_key: UsageRow[] };
+
+export type ManagedModel = {
+  service_id: string;
+  project: string;
+  environment: string;
+  name: string;
+  server_id: string;
+  server_name: string;
+  hf_repo: string;
+  revision: string;
+  status: string;
+  commit: string;
+  license: string;
+  gated: boolean;
+  license_acked_at: string | null;
+  weights_bytes: number;
+  est_vram_bytes: number;
+  gateway_model: string;
+  gateway_status: GatewayStatus;
+  gateway_error: string;
+  requests_30d: number;
+  tokens_30d: number;
+};
+
+export function num(n: number | string | undefined): string {
+  const v = Number(n ?? 0);
+  if (v >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
+  if (v >= 1e4) return `${(v / 1e3).toFixed(1)}k`;
+  return v.toLocaleString("en-US");
+}
 
 export function gib(v: string | number | undefined): string {
   const n = Number(v ?? 0);

@@ -28,6 +28,9 @@ type Service struct {
 	DB  *pgxpool.Pool
 	Box *secrets.Box
 	Log *slog.Logger
+	// OnChange is called after a deployment changes state (the gateway
+	// reconciler uses it to register or remove models promptly).
+	OnChange func()
 
 	mu    sync.Mutex
 	conns map[string]*conn // server ID -> active stream
@@ -144,6 +147,10 @@ func (s *Service) recvLoop(ctx context.Context, stream agentv1.AgentService_Conn
 			if err := s.recordStatus(ctx, serverID, m.Status); err != nil {
 				log.Error("record status", "err", err, "deployment", m.Status.DeploymentId)
 			}
+		case *agentv1.AgentMessage_JobResult:
+			if err := s.recordJobResult(ctx, serverID, m.JobResult); err != nil {
+				log.Error("record job result", "err", err, "job", m.JobResult.JobId)
+			}
 		case *agentv1.AgentMessage_Log:
 			// Logs are read from the node on demand; streaming comes later.
 		}
@@ -170,7 +177,9 @@ func (s *Service) sendLoop(ctx context.Context, stream agentv1.AgentService_Conn
 			if err != nil {
 				log.Error("build command", "job", job.ID, "err", err)
 				jobs.Finish(ctx, s.DB, job.ID, false, err.Error()) //nolint:errcheck
-				s.setDeployment(ctx, job.DeploymentID, "failed", "invalid_spec", err.Error(), 0, "")
+				if job.DeploymentID != "" {
+					s.setDeployment(ctx, job.DeploymentID, "failed", "invalid_spec", err.Error(), 0, "")
+				}
 				continue
 			}
 			if err := stream.Send(cmd); err != nil {
@@ -230,10 +239,31 @@ func (s *Service) recordStatus(ctx context.Context, serverID string, st *agentv1
 		return errors.New("deployment belongs to another server")
 	}
 	s.setDeployment(ctx, st.DeploymentId, phase, failureName(st.FailureReason), st.Message, st.Progress, st.ContainerId)
+	if phase == "running" || phase == "stopped" || phase == "failed" {
+		s.changed()
+	}
 	if st.JobDone && st.JobId != "" {
 		return jobs.Finish(ctx, s.DB, st.JobId, phase != "failed", st.Message)
 	}
 	return nil
+}
+
+func (s *Service) changed() {
+	if s.OnChange != nil {
+		s.OnChange()
+	}
+}
+
+// recordJobResult finishes a job that has no deployment (cache cleanup).
+func (s *Service) recordJobResult(ctx context.Context, serverID string, r *agentv1.JobResult) error {
+	var owner string
+	if err := s.DB.QueryRow(ctx, `SELECT server_id FROM jobs WHERE id = $1`, r.JobId).Scan(&owner); err != nil {
+		return err
+	}
+	if owner != serverID {
+		return errors.New("job belongs to another server")
+	}
+	return jobs.Finish(ctx, s.DB, r.JobId, r.Ok, r.Message)
 }
 
 func (s *Service) setDeployment(ctx context.Context, id, phase, reason, msg string, progress float64, containerID string) {

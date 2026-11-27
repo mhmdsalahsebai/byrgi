@@ -167,6 +167,7 @@ type AgentMessage struct {
 	//	*AgentMessage_Heartbeat
 	//	*AgentMessage_Status
 	//	*AgentMessage_Log
+	//	*AgentMessage_JobResult
 	Msg           isAgentMessage_Msg `protobuf_oneof:"msg"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -245,6 +246,15 @@ func (x *AgentMessage) GetLog() *LogLine {
 	return nil
 }
 
+func (x *AgentMessage) GetJobResult() *JobResult {
+	if x != nil {
+		if x, ok := x.Msg.(*AgentMessage_JobResult); ok {
+			return x.JobResult
+		}
+	}
+	return nil
+}
+
 type isAgentMessage_Msg interface {
 	isAgentMessage_Msg()
 }
@@ -265,6 +275,10 @@ type AgentMessage_Log struct {
 	Log *LogLine `protobuf:"bytes,4,opt,name=log,proto3,oneof"`
 }
 
+type AgentMessage_JobResult struct {
+	JobResult *JobResult `protobuf:"bytes,5,opt,name=job_result,json=jobResult,proto3,oneof"`
+}
+
 func (*AgentMessage_Hello) isAgentMessage_Msg() {}
 
 func (*AgentMessage_Heartbeat) isAgentMessage_Msg() {}
@@ -272,6 +286,8 @@ func (*AgentMessage_Heartbeat) isAgentMessage_Msg() {}
 func (*AgentMessage_Status) isAgentMessage_Msg() {}
 
 func (*AgentMessage_Log) isAgentMessage_Msg() {}
+
+func (*AgentMessage_JobResult) isAgentMessage_Msg() {}
 
 type Hello struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -384,6 +400,7 @@ type Capabilities struct {
 	NvidiaContainerToolkit bool                   `protobuf:"varint,11,opt,name=nvidia_container_toolkit,json=nvidiaContainerToolkit,proto3" json:"nvidia_container_toolkit,omitempty"`
 	Gpus                   []*Gpu                 `protobuf:"bytes,12,rep,name=gpus,proto3" json:"gpus,omitempty"`
 	Warnings               []string               `protobuf:"bytes,13,rep,name=warnings,proto3" json:"warnings,omitempty"` // compatibility problems detected on the node
+	ModelCache             []*CachedModel         `protobuf:"bytes,14,rep,name=model_cache,json=modelCache,proto3" json:"model_cache,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -509,6 +526,90 @@ func (x *Capabilities) GetWarnings() []string {
 	return nil
 }
 
+func (x *Capabilities) GetModelCache() []*CachedModel {
+	if x != nil {
+		return x.ModelCache
+	}
+	return nil
+}
+
+// One model revision in the node's weight cache (<data-dir>/models).
+type CachedModel struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Repo          string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
+	Commit        string                 `protobuf:"bytes,2,opt,name=commit,proto3" json:"commit,omitempty"`
+	Bytes         uint64                 `protobuf:"varint,3,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	Complete      bool                   `protobuf:"varint,4,opt,name=complete,proto3" json:"complete,omitempty"`        // fully downloaded and checksum-verified
+	InUse         bool                   `protobuf:"varint,5,opt,name=in_use,json=inUse,proto3" json:"in_use,omitempty"` // mounted by a Byrgi container
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CachedModel) Reset() {
+	*x = CachedModel{}
+	mi := &file_agent_v1_agent_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CachedModel) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CachedModel) ProtoMessage() {}
+
+func (x *CachedModel) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CachedModel.ProtoReflect.Descriptor instead.
+func (*CachedModel) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CachedModel) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *CachedModel) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *CachedModel) GetBytes() uint64 {
+	if x != nil {
+		return x.Bytes
+	}
+	return 0
+}
+
+func (x *CachedModel) GetComplete() bool {
+	if x != nil {
+		return x.Complete
+	}
+	return false
+}
+
+func (x *CachedModel) GetInUse() bool {
+	if x != nil {
+		return x.InUse
+	}
+	return false
+}
+
 type Gpu struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Index             int32                  `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
@@ -523,7 +624,7 @@ type Gpu struct {
 
 func (x *Gpu) Reset() {
 	*x = Gpu{}
-	mi := &file_agent_v1_agent_proto_msgTypes[4]
+	mi := &file_agent_v1_agent_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -535,7 +636,7 @@ func (x *Gpu) String() string {
 func (*Gpu) ProtoMessage() {}
 
 func (x *Gpu) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[4]
+	mi := &file_agent_v1_agent_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -548,7 +649,7 @@ func (x *Gpu) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Gpu.ProtoReflect.Descriptor instead.
 func (*Gpu) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{4}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Gpu) GetIndex() int32 {
@@ -611,7 +712,7 @@ type DeploymentStatus struct {
 
 func (x *DeploymentStatus) Reset() {
 	*x = DeploymentStatus{}
-	mi := &file_agent_v1_agent_proto_msgTypes[5]
+	mi := &file_agent_v1_agent_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -623,7 +724,7 @@ func (x *DeploymentStatus) String() string {
 func (*DeploymentStatus) ProtoMessage() {}
 
 func (x *DeploymentStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[5]
+	mi := &file_agent_v1_agent_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -636,7 +737,7 @@ func (x *DeploymentStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeploymentStatus.ProtoReflect.Descriptor instead.
 func (*DeploymentStatus) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{5}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *DeploymentStatus) GetJobId() string {
@@ -695,6 +796,67 @@ func (x *DeploymentStatus) GetJobDone() bool {
 	return false
 }
 
+// Outcome of a job that is not tied to a deployment (e.g. cache cleanup).
+type JobResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Ok            bool                   `protobuf:"varint,2,opt,name=ok,proto3" json:"ok,omitempty"`
+	Message       string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobResult) Reset() {
+	*x = JobResult{}
+	mi := &file_agent_v1_agent_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobResult) ProtoMessage() {}
+
+func (x *JobResult) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobResult.ProtoReflect.Descriptor instead.
+func (*JobResult) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *JobResult) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *JobResult) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *JobResult) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
 type LogLine struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	DeploymentId  string                 `protobuf:"bytes,1,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
@@ -705,7 +867,7 @@ type LogLine struct {
 
 func (x *LogLine) Reset() {
 	*x = LogLine{}
-	mi := &file_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_agent_v1_agent_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -717,7 +879,7 @@ func (x *LogLine) String() string {
 func (*LogLine) ProtoMessage() {}
 
 func (x *LogLine) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_agent_v1_agent_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -730,7 +892,7 @@ func (x *LogLine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogLine.ProtoReflect.Descriptor instead.
 func (*LogLine) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{6}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *LogLine) GetDeploymentId() string {
@@ -754,6 +916,7 @@ type ControlMessage struct {
 	//	*ControlMessage_Deploy
 	//	*ControlMessage_Stop
 	//	*ControlMessage_Ack
+	//	*ControlMessage_PurgeCache
 	Msg           isControlMessage_Msg `protobuf_oneof:"msg"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -761,7 +924,7 @@ type ControlMessage struct {
 
 func (x *ControlMessage) Reset() {
 	*x = ControlMessage{}
-	mi := &file_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_agent_v1_agent_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -773,7 +936,7 @@ func (x *ControlMessage) String() string {
 func (*ControlMessage) ProtoMessage() {}
 
 func (x *ControlMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_agent_v1_agent_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -786,7 +949,7 @@ func (x *ControlMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControlMessage.ProtoReflect.Descriptor instead.
 func (*ControlMessage) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{7}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ControlMessage) GetMsg() isControlMessage_Msg {
@@ -823,6 +986,15 @@ func (x *ControlMessage) GetAck() *Ack {
 	return nil
 }
 
+func (x *ControlMessage) GetPurgeCache() *PurgeCacheCommand {
+	if x != nil {
+		if x, ok := x.Msg.(*ControlMessage_PurgeCache); ok {
+			return x.PurgeCache
+		}
+	}
+	return nil
+}
+
 type isControlMessage_Msg interface {
 	isControlMessage_Msg()
 }
@@ -839,11 +1011,79 @@ type ControlMessage_Ack struct {
 	Ack *Ack `protobuf:"bytes,3,opt,name=ack,proto3,oneof"`
 }
 
+type ControlMessage_PurgeCache struct {
+	PurgeCache *PurgeCacheCommand `protobuf:"bytes,4,opt,name=purge_cache,json=purgeCache,proto3,oneof"`
+}
+
 func (*ControlMessage_Deploy) isControlMessage_Msg() {}
 
 func (*ControlMessage_Stop) isControlMessage_Msg() {}
 
 func (*ControlMessage_Ack) isControlMessage_Msg() {}
+
+func (*ControlMessage_PurgeCache) isControlMessage_Msg() {}
+
+// Delete a model revision from the node's cache. The agent refuses when a
+// container still uses it.
+type PurgeCacheCommand struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Repo          string                 `protobuf:"bytes,2,opt,name=repo,proto3" json:"repo,omitempty"`
+	Commit        string                 `protobuf:"bytes,3,opt,name=commit,proto3" json:"commit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PurgeCacheCommand) Reset() {
+	*x = PurgeCacheCommand{}
+	mi := &file_agent_v1_agent_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PurgeCacheCommand) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PurgeCacheCommand) ProtoMessage() {}
+
+func (x *PurgeCacheCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PurgeCacheCommand.ProtoReflect.Descriptor instead.
+func (*PurgeCacheCommand) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *PurgeCacheCommand) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *PurgeCacheCommand) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *PurgeCacheCommand) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
 
 type Ack struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -854,7 +1094,7 @@ type Ack struct {
 
 func (x *Ack) Reset() {
 	*x = Ack{}
-	mi := &file_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_agent_v1_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -866,7 +1106,7 @@ func (x *Ack) String() string {
 func (*Ack) ProtoMessage() {}
 
 func (x *Ack) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_agent_v1_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -879,7 +1119,7 @@ func (x *Ack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ack.ProtoReflect.Descriptor instead.
 func (*Ack) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Ack) GetServerId() string {
@@ -911,7 +1151,7 @@ type DeployCommand struct {
 
 func (x *DeployCommand) Reset() {
 	*x = DeployCommand{}
-	mi := &file_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_agent_v1_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -923,7 +1163,7 @@ func (x *DeployCommand) String() string {
 func (*DeployCommand) ProtoMessage() {}
 
 func (x *DeployCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_agent_v1_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -936,7 +1176,7 @@ func (x *DeployCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployCommand.ProtoReflect.Descriptor instead.
 func (*DeployCommand) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{9}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DeployCommand) GetJobId() string {
@@ -1039,7 +1279,7 @@ type StopCommand struct {
 
 func (x *StopCommand) Reset() {
 	*x = StopCommand{}
-	mi := &file_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_agent_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1051,7 +1291,7 @@ func (x *StopCommand) String() string {
 func (*StopCommand) ProtoMessage() {}
 
 func (x *StopCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_agent_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1064,7 +1304,7 @@ func (x *StopCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopCommand.ProtoReflect.Descriptor instead.
 func (*StopCommand) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *StopCommand) GetJobId() string {
@@ -1095,7 +1335,7 @@ type AppSpec struct {
 
 func (x *AppSpec) Reset() {
 	*x = AppSpec{}
-	mi := &file_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_agent_v1_agent_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1107,7 +1347,7 @@ func (x *AppSpec) String() string {
 func (*AppSpec) ProtoMessage() {}
 
 func (x *AppSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_agent_v1_agent_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1120,7 +1360,7 @@ func (x *AppSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppSpec.ProtoReflect.Descriptor instead.
 func (*AppSpec) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{11}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AppSpec) GetImage() string {
@@ -1175,7 +1415,7 @@ type VolumeMount struct {
 
 func (x *VolumeMount) Reset() {
 	*x = VolumeMount{}
-	mi := &file_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_agent_v1_agent_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1187,7 +1427,7 @@ func (x *VolumeMount) String() string {
 func (*VolumeMount) ProtoMessage() {}
 
 func (x *VolumeMount) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_agent_v1_agent_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1200,7 +1440,7 @@ func (x *VolumeMount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VolumeMount.ProtoReflect.Descriptor instead.
 func (*VolumeMount) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{12}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *VolumeMount) GetName() string {
@@ -1236,7 +1476,7 @@ type VllmSpec struct {
 
 func (x *VllmSpec) Reset() {
 	*x = VllmSpec{}
-	mi := &file_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_agent_v1_agent_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1248,7 +1488,7 @@ func (x *VllmSpec) String() string {
 func (*VllmSpec) ProtoMessage() {}
 
 func (x *VllmSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_agent_v1_agent_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1261,7 +1501,7 @@ func (x *VllmSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VllmSpec.ProtoReflect.Descriptor instead.
 func (*VllmSpec) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{13}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *VllmSpec) GetHfRepo() string {
@@ -1345,18 +1585,20 @@ var File_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"\x14agent/v1/agent.proto\x12\x0ebyrgi.agent.v1\"\xe8\x01\n" +
+	"\x14agent/v1/agent.proto\x12\x0ebyrgi.agent.v1\"\xa4\x02\n" +
 	"\fAgentMessage\x12-\n" +
 	"\x05hello\x18\x01 \x01(\v2\x15.byrgi.agent.v1.HelloH\x00R\x05hello\x129\n" +
 	"\theartbeat\x18\x02 \x01(\v2\x19.byrgi.agent.v1.HeartbeatH\x00R\theartbeat\x12:\n" +
 	"\x06status\x18\x03 \x01(\v2 .byrgi.agent.v1.DeploymentStatusH\x00R\x06status\x12+\n" +
-	"\x03log\x18\x04 \x01(\v2\x17.byrgi.agent.v1.LogLineH\x00R\x03logB\x05\n" +
+	"\x03log\x18\x04 \x01(\v2\x17.byrgi.agent.v1.LogLineH\x00R\x03log\x12:\n" +
+	"\n" +
+	"job_result\x18\x05 \x01(\v2\x19.byrgi.agent.v1.JobResultH\x00R\tjobResultB\x05\n" +
 	"\x03msg\"n\n" +
 	"\x05Hello\x12#\n" +
 	"\ragent_version\x18\x01 \x01(\tR\fagentVersion\x12@\n" +
 	"\fcapabilities\x18\x02 \x01(\v2\x1c.byrgi.agent.v1.CapabilitiesR\fcapabilities\"M\n" +
 	"\tHeartbeat\x12@\n" +
-	"\fcapabilities\x18\x01 \x01(\v2\x1c.byrgi.agent.v1.CapabilitiesR\fcapabilities\"\xdd\x03\n" +
+	"\fcapabilities\x18\x01 \x01(\v2\x1c.byrgi.agent.v1.CapabilitiesR\fcapabilities\"\x9b\x04\n" +
 	"\fCapabilities\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12\x12\n" +
@@ -1371,7 +1613,15 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	" \x01(\tR\vcudaVersion\x128\n" +
 	"\x18nvidia_container_toolkit\x18\v \x01(\bR\x16nvidiaContainerToolkit\x12'\n" +
 	"\x04gpus\x18\f \x03(\v2\x13.byrgi.agent.v1.GpuR\x04gpus\x12\x1a\n" +
-	"\bwarnings\x18\r \x03(\tR\bwarnings\"\xcc\x01\n" +
+	"\bwarnings\x18\r \x03(\tR\bwarnings\x12<\n" +
+	"\vmodel_cache\x18\x0e \x03(\v2\x1b.byrgi.agent.v1.CachedModelR\n" +
+	"modelCache\"\x82\x01\n" +
+	"\vCachedModel\x12\x12\n" +
+	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x16\n" +
+	"\x06commit\x18\x02 \x01(\tR\x06commit\x12\x14\n" +
+	"\x05bytes\x18\x03 \x01(\x04R\x05bytes\x12\x1a\n" +
+	"\bcomplete\x18\x04 \x01(\bR\bcomplete\x12\x15\n" +
+	"\x06in_use\x18\x05 \x01(\bR\x05inUse\"\xcc\x01\n" +
 	"\x03Gpu\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x12\n" +
 	"\x04uuid\x18\x02 \x01(\tR\x04uuid\x12\x12\n" +
@@ -1387,15 +1637,25 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x0efailure_reason\x18\x05 \x01(\x0e2\x1d.byrgi.agent.v1.FailureReasonR\rfailureReason\x12\x1a\n" +
 	"\bprogress\x18\x06 \x01(\x01R\bprogress\x12!\n" +
 	"\fcontainer_id\x18\a \x01(\tR\vcontainerId\x12\x19\n" +
-	"\bjob_done\x18\b \x01(\bR\ajobDone\"B\n" +
+	"\bjob_done\x18\b \x01(\bR\ajobDone\"L\n" +
+	"\tJobResult\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x0e\n" +
+	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x18\n" +
+	"\amessage\x18\x03 \x01(\tR\amessage\"B\n" +
 	"\aLogLine\x12#\n" +
 	"\rdeployment_id\x18\x01 \x01(\tR\fdeploymentId\x12\x12\n" +
-	"\x04line\x18\x02 \x01(\tR\x04line\"\xac\x01\n" +
+	"\x04line\x18\x02 \x01(\tR\x04line\"\xf2\x01\n" +
 	"\x0eControlMessage\x127\n" +
 	"\x06deploy\x18\x01 \x01(\v2\x1d.byrgi.agent.v1.DeployCommandH\x00R\x06deploy\x121\n" +
 	"\x04stop\x18\x02 \x01(\v2\x1b.byrgi.agent.v1.StopCommandH\x00R\x04stop\x12'\n" +
-	"\x03ack\x18\x03 \x01(\v2\x13.byrgi.agent.v1.AckH\x00R\x03ackB\x05\n" +
-	"\x03msg\"\"\n" +
+	"\x03ack\x18\x03 \x01(\v2\x13.byrgi.agent.v1.AckH\x00R\x03ack\x12D\n" +
+	"\vpurge_cache\x18\x04 \x01(\v2!.byrgi.agent.v1.PurgeCacheCommandH\x00R\n" +
+	"purgeCacheB\x05\n" +
+	"\x03msg\"V\n" +
+	"\x11PurgeCacheCommand\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x12\n" +
+	"\x04repo\x18\x02 \x01(\tR\x04repo\x12\x16\n" +
+	"\x06commit\x18\x03 \x01(\tR\x06commit\"\"\n" +
 	"\x03Ack\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\"\xed\x02\n" +
 	"\rDeployCommand\x12\x15\n" +
@@ -1479,50 +1739,56 @@ func file_agent_v1_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_agent_v1_agent_proto_goTypes = []any{
-	(DeploymentPhase)(0),     // 0: byrgi.agent.v1.DeploymentPhase
-	(FailureReason)(0),       // 1: byrgi.agent.v1.FailureReason
-	(*AgentMessage)(nil),     // 2: byrgi.agent.v1.AgentMessage
-	(*Hello)(nil),            // 3: byrgi.agent.v1.Hello
-	(*Heartbeat)(nil),        // 4: byrgi.agent.v1.Heartbeat
-	(*Capabilities)(nil),     // 5: byrgi.agent.v1.Capabilities
-	(*Gpu)(nil),              // 6: byrgi.agent.v1.Gpu
-	(*DeploymentStatus)(nil), // 7: byrgi.agent.v1.DeploymentStatus
-	(*LogLine)(nil),          // 8: byrgi.agent.v1.LogLine
-	(*ControlMessage)(nil),   // 9: byrgi.agent.v1.ControlMessage
-	(*Ack)(nil),              // 10: byrgi.agent.v1.Ack
-	(*DeployCommand)(nil),    // 11: byrgi.agent.v1.DeployCommand
-	(*StopCommand)(nil),      // 12: byrgi.agent.v1.StopCommand
-	(*AppSpec)(nil),          // 13: byrgi.agent.v1.AppSpec
-	(*VolumeMount)(nil),      // 14: byrgi.agent.v1.VolumeMount
-	(*VllmSpec)(nil),         // 15: byrgi.agent.v1.VllmSpec
-	nil,                      // 16: byrgi.agent.v1.AppSpec.EnvEntry
+	(DeploymentPhase)(0),      // 0: byrgi.agent.v1.DeploymentPhase
+	(FailureReason)(0),        // 1: byrgi.agent.v1.FailureReason
+	(*AgentMessage)(nil),      // 2: byrgi.agent.v1.AgentMessage
+	(*Hello)(nil),             // 3: byrgi.agent.v1.Hello
+	(*Heartbeat)(nil),         // 4: byrgi.agent.v1.Heartbeat
+	(*Capabilities)(nil),      // 5: byrgi.agent.v1.Capabilities
+	(*CachedModel)(nil),       // 6: byrgi.agent.v1.CachedModel
+	(*Gpu)(nil),               // 7: byrgi.agent.v1.Gpu
+	(*DeploymentStatus)(nil),  // 8: byrgi.agent.v1.DeploymentStatus
+	(*JobResult)(nil),         // 9: byrgi.agent.v1.JobResult
+	(*LogLine)(nil),           // 10: byrgi.agent.v1.LogLine
+	(*ControlMessage)(nil),    // 11: byrgi.agent.v1.ControlMessage
+	(*PurgeCacheCommand)(nil), // 12: byrgi.agent.v1.PurgeCacheCommand
+	(*Ack)(nil),               // 13: byrgi.agent.v1.Ack
+	(*DeployCommand)(nil),     // 14: byrgi.agent.v1.DeployCommand
+	(*StopCommand)(nil),       // 15: byrgi.agent.v1.StopCommand
+	(*AppSpec)(nil),           // 16: byrgi.agent.v1.AppSpec
+	(*VolumeMount)(nil),       // 17: byrgi.agent.v1.VolumeMount
+	(*VllmSpec)(nil),          // 18: byrgi.agent.v1.VllmSpec
+	nil,                       // 19: byrgi.agent.v1.AppSpec.EnvEntry
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
 	3,  // 0: byrgi.agent.v1.AgentMessage.hello:type_name -> byrgi.agent.v1.Hello
 	4,  // 1: byrgi.agent.v1.AgentMessage.heartbeat:type_name -> byrgi.agent.v1.Heartbeat
-	7,  // 2: byrgi.agent.v1.AgentMessage.status:type_name -> byrgi.agent.v1.DeploymentStatus
-	8,  // 3: byrgi.agent.v1.AgentMessage.log:type_name -> byrgi.agent.v1.LogLine
-	5,  // 4: byrgi.agent.v1.Hello.capabilities:type_name -> byrgi.agent.v1.Capabilities
-	5,  // 5: byrgi.agent.v1.Heartbeat.capabilities:type_name -> byrgi.agent.v1.Capabilities
-	6,  // 6: byrgi.agent.v1.Capabilities.gpus:type_name -> byrgi.agent.v1.Gpu
-	0,  // 7: byrgi.agent.v1.DeploymentStatus.phase:type_name -> byrgi.agent.v1.DeploymentPhase
-	1,  // 8: byrgi.agent.v1.DeploymentStatus.failure_reason:type_name -> byrgi.agent.v1.FailureReason
-	11, // 9: byrgi.agent.v1.ControlMessage.deploy:type_name -> byrgi.agent.v1.DeployCommand
-	12, // 10: byrgi.agent.v1.ControlMessage.stop:type_name -> byrgi.agent.v1.StopCommand
-	10, // 11: byrgi.agent.v1.ControlMessage.ack:type_name -> byrgi.agent.v1.Ack
-	13, // 12: byrgi.agent.v1.DeployCommand.app:type_name -> byrgi.agent.v1.AppSpec
-	15, // 13: byrgi.agent.v1.DeployCommand.vllm:type_name -> byrgi.agent.v1.VllmSpec
-	16, // 14: byrgi.agent.v1.AppSpec.env:type_name -> byrgi.agent.v1.AppSpec.EnvEntry
-	14, // 15: byrgi.agent.v1.AppSpec.volumes:type_name -> byrgi.agent.v1.VolumeMount
-	2,  // 16: byrgi.agent.v1.AgentService.Connect:input_type -> byrgi.agent.v1.AgentMessage
-	9,  // 17: byrgi.agent.v1.AgentService.Connect:output_type -> byrgi.agent.v1.ControlMessage
-	17, // [17:18] is the sub-list for method output_type
-	16, // [16:17] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	8,  // 2: byrgi.agent.v1.AgentMessage.status:type_name -> byrgi.agent.v1.DeploymentStatus
+	10, // 3: byrgi.agent.v1.AgentMessage.log:type_name -> byrgi.agent.v1.LogLine
+	9,  // 4: byrgi.agent.v1.AgentMessage.job_result:type_name -> byrgi.agent.v1.JobResult
+	5,  // 5: byrgi.agent.v1.Hello.capabilities:type_name -> byrgi.agent.v1.Capabilities
+	5,  // 6: byrgi.agent.v1.Heartbeat.capabilities:type_name -> byrgi.agent.v1.Capabilities
+	7,  // 7: byrgi.agent.v1.Capabilities.gpus:type_name -> byrgi.agent.v1.Gpu
+	6,  // 8: byrgi.agent.v1.Capabilities.model_cache:type_name -> byrgi.agent.v1.CachedModel
+	0,  // 9: byrgi.agent.v1.DeploymentStatus.phase:type_name -> byrgi.agent.v1.DeploymentPhase
+	1,  // 10: byrgi.agent.v1.DeploymentStatus.failure_reason:type_name -> byrgi.agent.v1.FailureReason
+	14, // 11: byrgi.agent.v1.ControlMessage.deploy:type_name -> byrgi.agent.v1.DeployCommand
+	15, // 12: byrgi.agent.v1.ControlMessage.stop:type_name -> byrgi.agent.v1.StopCommand
+	13, // 13: byrgi.agent.v1.ControlMessage.ack:type_name -> byrgi.agent.v1.Ack
+	12, // 14: byrgi.agent.v1.ControlMessage.purge_cache:type_name -> byrgi.agent.v1.PurgeCacheCommand
+	16, // 15: byrgi.agent.v1.DeployCommand.app:type_name -> byrgi.agent.v1.AppSpec
+	18, // 16: byrgi.agent.v1.DeployCommand.vllm:type_name -> byrgi.agent.v1.VllmSpec
+	19, // 17: byrgi.agent.v1.AppSpec.env:type_name -> byrgi.agent.v1.AppSpec.EnvEntry
+	17, // 18: byrgi.agent.v1.AppSpec.volumes:type_name -> byrgi.agent.v1.VolumeMount
+	2,  // 19: byrgi.agent.v1.AgentService.Connect:input_type -> byrgi.agent.v1.AgentMessage
+	11, // 20: byrgi.agent.v1.AgentService.Connect:output_type -> byrgi.agent.v1.ControlMessage
+	20, // [20:21] is the sub-list for method output_type
+	19, // [19:20] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -1535,13 +1801,15 @@ func file_agent_v1_agent_proto_init() {
 		(*AgentMessage_Heartbeat)(nil),
 		(*AgentMessage_Status)(nil),
 		(*AgentMessage_Log)(nil),
+		(*AgentMessage_JobResult)(nil),
 	}
-	file_agent_v1_agent_proto_msgTypes[7].OneofWrappers = []any{
+	file_agent_v1_agent_proto_msgTypes[9].OneofWrappers = []any{
 		(*ControlMessage_Deploy)(nil),
 		(*ControlMessage_Stop)(nil),
 		(*ControlMessage_Ack)(nil),
+		(*ControlMessage_PurgeCache)(nil),
 	}
-	file_agent_v1_agent_proto_msgTypes[9].OneofWrappers = []any{
+	file_agent_v1_agent_proto_msgTypes[12].OneofWrappers = []any{
 		(*DeployCommand_App)(nil),
 		(*DeployCommand_Vllm)(nil),
 	}
@@ -1551,7 +1819,7 @@ func file_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_agent_proto_rawDesc), len(file_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   15,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

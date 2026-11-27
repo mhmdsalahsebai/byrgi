@@ -115,7 +115,57 @@ export async function deploy(_: FormState, formData: FormData): Promise<FormStat
 export async function serviceAction(formData: FormData) {
   const id = String(formData.get("id"));
   const action = String(formData.get("action"));
+  if (action === "delete") {
+    await api(`/api/v1/services/${encodeURIComponent(id)}`, { method: "DELETE" });
+    revalidatePath("/services");
+    revalidatePath("/models");
+    redirect(String(formData.get("back") || "/services"));
+  }
   if (action !== "redeploy" && action !== "stop") return;
-  await api(`/api/v1/services/${id}/${action}`, { method: "POST", body: {} });
+  await api(`/api/v1/services/${encodeURIComponent(id)}/${action}`, { method: "POST", body: {} });
   revalidatePath(`/services/${id}`);
+  revalidatePath("/models");
+}
+
+const optNum = (v: FormDataEntryValue | null) => Number(String(v ?? "").trim() || 0);
+
+export async function createApiKey(_: FormState, formData: FormData): Promise<FormState> {
+  const slug = String(formData.get("project"));
+  try {
+    const out = await api<{ id: string; key: string; base_url: string; models: string[] }>(
+      `/api/v1/projects/${encodeURIComponent(slug)}/api-keys`,
+      {
+        method: "POST",
+        body: {
+          name: String(formData.get("name") ?? "").trim(),
+          rpm_limit: optNum(formData.get("rpm_limit")),
+          tpm_limit: optNum(formData.get("tpm_limit")),
+          max_parallel: optNum(formData.get("max_parallel")),
+          max_budget: optNum(formData.get("max_budget")),
+          budget_duration: String(formData.get("budget_duration") ?? "").trim(),
+          expires_in_days: optNum(formData.get("expires_in_days")),
+        },
+      },
+    );
+    revalidatePath(`/projects/${slug}`);
+    return { result: { key: out.key, base_url: out.base_url, models: out.models.join(", ") } };
+  } catch (e) {
+    const values: Record<string, string> = {};
+    formData.forEach((v, k) => { if (typeof v === "string") values[k] = v; });
+    return { ...fail(e), values };
+  }
+}
+
+export async function revokeApiKey(formData: FormData) {
+  const slug = String(formData.get("project"));
+  await api(`/api/v1/projects/${encodeURIComponent(slug)}/api-keys/${encodeURIComponent(String(formData.get("id")))}`, { method: "DELETE" });
+  revalidatePath(`/projects/${slug}`);
+}
+
+export async function purgeCache(formData: FormData) {
+  await api(`/api/v1/servers/${encodeURIComponent(String(formData.get("server_id")))}/cache/purge`, {
+    method: "POST",
+    body: { repo: String(formData.get("repo")), commit: String(formData.get("commit")) },
+  });
+  revalidatePath("/servers");
 }

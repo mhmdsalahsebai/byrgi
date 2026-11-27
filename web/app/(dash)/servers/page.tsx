@@ -1,4 +1,5 @@
 import { api, gib, type Server } from "@/lib/api";
+import { purgeCache } from "../actions";
 import { AddServerForm } from "@/components/Forms";
 import { Badge, ago } from "@/components/ui";
 import AutoRefresh from "@/components/AutoRefresh";
@@ -54,6 +55,37 @@ export default async function ServersPage() {
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+              {(s.capabilities.model_cache?.length ?? 0) > 0 && (
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Cached model</th><th>Commit</th><th className="num">Size</th><th>State</th><th /></tr></thead>
+                    <tbody>
+                      {s.capabilities.model_cache!.map((c) => (
+                        <tr key={c.repo + c.commit}>
+                          <td>{c.repo}</td>
+                          <td><code>{c.commit.slice(0, 12)}</code></td>
+                          <td className="num">{gib(c.bytes)}</td>
+                          <td>
+                            <span className={`badge s-${c.complete ? "verified" : "partial"}`}>{c.complete ? "verified" : "partial"}</span>
+                            {c.in_use && <span className="hint"> · in use</span>}
+                          </td>
+                          <td>
+                            {!c.in_use && (
+                              <form action={purgeCache}>
+                                <input type="hidden" name="server_id" value={s.id} />
+                                <input type="hidden" name="repo" value={c.repo} />
+                                <input type="hidden" name="commit" value={c.commit} />
+                                <button className="danger small" title="Delete these weights from the server">Delete</button>
+                              </form>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className="hint">Weights in use by a container cannot be deleted. Partial downloads resume on the next deploy.</p>
                 </div>
               )}
               {s.capabilities.warnings?.map((w) => <div key={w} className="notice">{w}</div>)}

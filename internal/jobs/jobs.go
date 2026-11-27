@@ -17,13 +17,17 @@ type Kind string
 const (
 	KindDeploy Kind = "deploy"
 	KindStop   Kind = "stop"
+	// KindPurgeCache deletes a model revision from a node's cache; it has no
+	// deployment, its arguments are in Payload.
+	KindPurgeCache Kind = "purge_cache"
 )
 
 type Job struct {
 	ID           string
 	ServerID     string
 	Kind         Kind
-	DeploymentID string
+	DeploymentID string // empty for KindPurgeCache
+	Payload      []byte // JSON
 	Attempts     int
 }
 
@@ -35,10 +39,18 @@ type execer interface {
 // Enqueue adds a job; pass a transaction to enqueue atomically with the
 // deployment row. It also notifies listeners so the agent stream wakes up.
 func Enqueue(ctx context.Context, q execer, serverID string, kind Kind, deploymentID string) (string, error) {
+	return EnqueuePayload(ctx, q, serverID, kind, deploymentID, nil)
+}
+
+// EnqueuePayload is Enqueue with JSON arguments (deploymentID may be empty).
+func EnqueuePayload(ctx context.Context, q execer, serverID string, kind Kind, deploymentID string, payload []byte) (string, error) {
+	if payload == nil {
+		payload = []byte("{}")
+	}
 	var id string
 	err := q.QueryRow(ctx,
-		`INSERT INTO jobs (server_id, kind, deployment_id) VALUES ($1, $2, $3) RETURNING id`,
-		serverID, kind, deploymentID).Scan(&id)
+		`INSERT INTO jobs (server_id, kind, deployment_id, payload) VALUES ($1, $2, NULLIF($3, '')::uuid, $4) RETURNING id`,
+		serverID, kind, deploymentID, payload).Scan(&id)
 	if err != nil {
 		return "", err
 	}
@@ -58,8 +70,8 @@ func ClaimNext(ctx context.Context, pool *pgxpool.Pool, serverID string) (*Job, 
 			ORDER BY created_at
 			FOR UPDATE SKIP LOCKED
 			LIMIT 1)
-		RETURNING id, server_id, kind, deployment_id, attempts`, serverID).
-		Scan(&j.ID, &j.ServerID, &j.Kind, &j.DeploymentID, &j.Attempts)
+		RETURNING id, server_id, kind, COALESCE(deployment_id::text, ''), payload, attempts`, serverID).
+		Scan(&j.ID, &j.ServerID, &j.Kind, &j.DeploymentID, &j.Payload, &j.Attempts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

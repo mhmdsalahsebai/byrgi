@@ -24,6 +24,18 @@ type deploymentRow struct {
 // buildCommand turns a queued job into the message sent to the agent,
 // resolving secret references into plaintext at the last possible moment.
 func (s *Service) buildCommand(ctx context.Context, job *jobs.Job) (*agentv1.ControlMessage, error) {
+	if job.Kind == jobs.KindPurgeCache {
+		var p struct {
+			Repo   string `json:"repo"`
+			Commit string `json:"commit"`
+		}
+		if err := jsonUnmarshal(job.Payload, &p); err != nil {
+			return nil, err
+		}
+		return &agentv1.ControlMessage{Msg: &agentv1.ControlMessage_PurgeCache{PurgeCache: &agentv1.PurgeCacheCommand{
+			JobId: job.ID, Repo: p.Repo, Commit: p.Commit,
+		}}}, nil
+	}
 	if job.Kind == jobs.KindStop {
 		return &agentv1.ControlMessage{Msg: &agentv1.ControlMessage_Stop{Stop: &agentv1.StopCommand{
 			JobId: job.ID, DeploymentId: job.DeploymentID,

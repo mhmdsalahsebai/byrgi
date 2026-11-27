@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -158,7 +159,9 @@ func (a *Agent) send(m *agentv1.AgentMessage) {
 // requeue keeps a status update that failed to send, for the next session.
 // Progress-only updates are not worth keeping.
 func (a *Agent) requeue(m *agentv1.AgentMessage) {
-	if st := m.GetStatus(); st != nil && (st.JobDone || st.Phase != agentv1.DeploymentPhase_DEPLOYMENT_PHASE_DOWNLOADING) {
+	if m.GetJobResult() != nil {
+		a.send(m)
+	} else if st := m.GetStatus(); st != nil && (st.JobDone || st.Phase != agentv1.DeploymentPhase_DEPLOYMENT_PHASE_DOWNLOADING) {
 		a.send(m)
 	}
 }
@@ -176,7 +179,32 @@ func (a *Agent) handle(msg *agentv1.ControlMessage) {
 		a.startDeploy(m.Deploy)
 	case *agentv1.ControlMessage_Stop:
 		go a.stop(m.Stop)
+	case *agentv1.ControlMessage_PurgeCache:
+		go a.purgeCache(m.PurgeCache)
 	}
+}
+
+// purgeCache deletes a cached model revision. It refuses while any deploy is
+// in progress, since a download may be writing to that directory.
+func (a *Agent) purgeCache(cmd *agentv1.PurgeCacheCommand) {
+	result := func(ok bool, msg string) {
+		a.send(&agentv1.AgentMessage{Msg: &agentv1.AgentMessage_JobResult{JobResult: &agentv1.JobResult{JobId: cmd.JobId, Ok: ok, Message: msg}}})
+	}
+	a.mu.Lock()
+	busy := len(a.inFlight) > 0
+	a.mu.Unlock()
+	if busy {
+		result(false, "a deployment is in progress on this node; try again when it finishes")
+		return
+	}
+	err := drivers.PurgeCache(context.Background(), a.Docker, filepath.Join(a.DataDir, "models"), cmd.Repo, cmd.Commit)
+	if err != nil {
+		a.Log.Warn("purge cache", "repo", cmd.Repo, "commit", cmd.Commit, "err", err)
+		result(false, err.Error())
+		return
+	}
+	a.Log.Info("model cache purged", "repo", cmd.Repo, "commit", cmd.Commit)
+	result(true, "deleted")
 }
 
 func (a *Agent) startDeploy(cmd *agentv1.DeployCommand) {

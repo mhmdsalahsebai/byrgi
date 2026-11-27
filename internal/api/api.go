@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"byrgi/internal/gateway"
 	"byrgi/internal/hf"
 	"byrgi/internal/pki"
 	"byrgi/internal/secrets"
@@ -30,6 +31,10 @@ type Config struct {
 	AgentPublicURL string // e.g. https://cp.example.com:8443 (embedded in install commands)
 	AgentBinDir    string // directory with byrgi-agent-linux-<arch>
 	Version        string
+	// GatewayPublicURL is the address clients use for the LiteLLM gateway,
+	// e.g. https://ai.example.com (shown in the UI; /v1 is appended).
+	GatewayPublicURL string
+	UsageTracking    bool // LiteLLM spend logs are copied into usage_events
 }
 
 type API struct {
@@ -39,6 +44,9 @@ type API struct {
 	HF  func(token string) *hf.Client
 	Log *slog.Logger
 	Cfg Config
+	// Gateway is nil when no LiteLLM gateway is configured.
+	Gateway    *gateway.Client
+	Reconciler *gateway.Reconciler
 }
 
 // Handler returns the admin REST API (served on the API port).
@@ -57,9 +65,19 @@ func (a *API) Handler() http.Handler {
 
 	h("GET /api/v1/servers", a.listServers)
 	h("GET /api/v1/servers/{id}", a.getServer)
+	h("POST /api/v1/servers/{id}/cache/purge", a.purgeCache)
+	h("GET /api/v1/jobs/{id}", a.getJob)
 	h("POST /api/v1/servers/join-tokens", a.createJoinToken)
 
 	h("GET /api/v1/models/inspect", a.inspectModel)
+	h("GET /api/v1/models", a.listModels)
+
+	h("GET /api/v1/gateway", a.getGateway)
+	h("GET /api/v1/projects/{slug}/api-keys", a.listAPIKeys)
+	h("POST /api/v1/projects/{slug}/api-keys", a.createAPIKey)
+	h("PATCH /api/v1/projects/{slug}/api-keys/{id}", a.updateAPIKey)
+	h("DELETE /api/v1/projects/{slug}/api-keys/{id}", a.revokeAPIKey)
+	h("GET /api/v1/usage", a.usage)
 
 	h("GET /api/v1/services", a.listServices)
 	h("POST /api/v1/services", a.createService)
@@ -67,6 +85,7 @@ func (a *API) Handler() http.Handler {
 	h("POST /api/v1/services/{id}/releases", a.createRelease)
 	h("POST /api/v1/services/{id}/redeploy", a.redeploy)
 	h("POST /api/v1/services/{id}/stop", a.stopService)
+	h("DELETE /api/v1/services/{id}", a.deleteService)
 	h("GET /api/v1/deployments/{id}", a.getDeployment)
 
 	h("GET /api/v1/audit", a.listAudit)

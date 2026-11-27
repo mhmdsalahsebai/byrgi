@@ -1,4 +1,4 @@
-# Byrgi control plane: API + agent endpoint + PostgreSQL + dashboard.
+# Byrgi control plane: API + agent endpoint + PostgreSQL + LiteLLM gateway + dashboard.
 #   cp deploy/.env.example deploy/.env   # then fill in the values
 #   docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
 name: byrgi
@@ -13,6 +13,7 @@ services:
       POSTGRES_DB: byrgi
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro   # creates the litellm database on first start
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U byrgi"]
       interval: 5s
@@ -32,11 +33,39 @@ services:
       # Address nodes use to reach this control plane (must match a cert SAN).
       BYRGI_AGENT_PUBLIC_URL: ${BYRGI_AGENT_PUBLIC_URL:-https://localhost:8443}
       BYRGI_AGENT_HOSTS: ${BYRGI_AGENT_HOSTS:-}
+      # LiteLLM gateway: Byrgi registers models and manages keys through its admin API
+      # and copies usage from its spend logs.
+      BYRGI_GATEWAY_URL: http://litellm:4000
+      BYRGI_GATEWAY_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY}
+      BYRGI_GATEWAY_PUBLIC_URL: ${BYRGI_GATEWAY_PUBLIC_URL:-http://localhost:4000}
+      BYRGI_LITELLM_DATABASE_URL: postgres://byrgi:${POSTGRES_PASSWORD}@postgres:5432/litellm?sslmode=disable
     volumes:
       - serverdata:/data
     ports:
       - "${BYRGI_API_PORT:-8080}:8080"   # REST API (put behind HTTPS in production)
       - "8443:8443"                      # agent endpoint (mTLS)
+
+  # OpenAI-compatible gateway in front of every model: per-key auth, model
+  # access per project, rate limits, budgets and spend logs.
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.83.10-stable
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://byrgi:${POSTGRES_PASSWORD}@postgres:5432/litellm?sslmode=disable
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?set LITELLM_SALT_KEY}   # encrypts upstream model keys; never change it
+      STORE_MODEL_IN_DB: "True"      # models are added at runtime by Byrgi
+      DISABLE_ADMIN_UI: "True"       # Byrgi's dashboard is the UI
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness')\""]
+      interval: 10s
+      retries: 30
+      start_period: 30s
+    ports:
+      - "${BYRGI_GATEWAY_PORT:-4000}:4000"   # put behind HTTPS (BYRGI_GATEWAY_PUBLIC_URL) in production
 
   web:
     build: ../web

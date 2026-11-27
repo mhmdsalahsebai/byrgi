@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/keepalive"
 
@@ -23,6 +24,7 @@ import (
 	"byrgi/internal/api"
 	"byrgi/internal/controlplane"
 	"byrgi/internal/db"
+	"byrgi/internal/gateway"
 	"byrgi/internal/hf"
 	"byrgi/internal/pki"
 	"byrgi/internal/secrets"
@@ -97,12 +99,41 @@ func main() {
 		os.Exit(1)
 	}
 
+	// LiteLLM gateway (optional): model registration, API keys, usage.
+	var gw *gateway.Client
+	if u, k := os.Getenv("BYRGI_GATEWAY_URL"), os.Getenv("BYRGI_GATEWAY_MASTER_KEY"); u != "" && k != "" {
+		gw = gateway.NewClient(u, k)
+		log.Info("gateway enabled", "url", u)
+	} else {
+		log.Warn("gateway disabled: set BYRGI_GATEWAY_URL and BYRGI_GATEWAY_MASTER_KEY to enable API keys and the OpenAI-compatible endpoint")
+	}
+	rec := gateway.NewReconciler(pool, box, gw, log)
+	go rec.Run(ctx)
+	usageTracking := false
+	if dsn := os.Getenv("BYRGI_LITELLM_DATABASE_URL"); dsn != "" && gw != nil {
+		if cfg, err := pgxpool.ParseConfig(dsn); err == nil && cfg.ConnConfig.Database != "" {
+			if err := db.EnsureDatabase(ctx, pool, cfg.ConnConfig.Database); err != nil {
+				log.Warn("could not create the LiteLLM database", "name", cfg.ConnConfig.Database, "err", err)
+			}
+		}
+		lpool, err := pgxpool.New(ctx, dsn)
+		if err != nil {
+			log.Error("LiteLLM database", "err", err)
+			os.Exit(1)
+		}
+		defer lpool.Close()
+		usageTracking = true
+		go (&gateway.UsageSync{Byrgi: pool, LiteLLM: lpool, Log: log}).Run(ctx)
+	}
+
 	cp := controlplane.New(pool, box, log)
+	cp.OnChange = rec.Kick
 	go cp.ListenJobs(ctx)
 	go cp.MarkStaleOffline(ctx)
 
 	a := &api.API{
 		DB: pool, Box: box, CA: ca, Log: log,
+		Gateway: gw, Reconciler: rec,
 		HF: func(token string) *hf.Client {
 			c := hf.NewClient(token)
 			c.Endpoint = env("BYRGI_HF_ENDPOINT", hf.DefaultEndpoint)
@@ -110,7 +141,9 @@ func main() {
 		},
 		Cfg: api.Config{
 			AdminToken: adminToken, AgentPublicURL: publicURL, Version: version,
-			AgentBinDir: env("BYRGI_AGENT_BIN_DIR", "/usr/local/share/byrgi"),
+			AgentBinDir:      env("BYRGI_AGENT_BIN_DIR", "/usr/local/share/byrgi"),
+			GatewayPublicURL: os.Getenv("BYRGI_GATEWAY_PUBLIC_URL"),
+			UsageTracking:    usageTracking,
 		},
 	}
 

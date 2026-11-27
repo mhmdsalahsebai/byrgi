@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -64,14 +65,23 @@ type serviceOut struct {
 	Spec        json.RawMessage `json:"spec"`
 	Status      string          `json:"status"` // phase of the latest deployment
 	Endpoint    string          `json:"endpoint,omitempty"`
+	Gateway     *gatewayInfo    `json:"gateway,omitempty"` // models only
 	CreatedAt   time.Time       `json:"created_at"`
 	Deployments []deployment    `json:"deployments,omitempty"`
+}
+
+type gatewayInfo struct {
+	Model   string `json:"model"`    // name clients send, e.g. demo/llm
+	Status  string `json:"status"`   // registered | unreachable | error | pending | disabled
+	Error   string `json:"error"`    //
+	BaseURL string `json:"base_url"` // public gateway URL (with /v1), if configured
 }
 
 const serviceSelect = `
 	SELECT s.id, p.slug, e.name, s.name, s.kind, s.driver, s.server_id, sv.name, s.created_at,
 	       COALESCE((SELECT r.spec FROM releases r WHERE r.service_id = s.id ORDER BY r.version DESC LIMIT 1), '{}'),
-	       COALESCE((SELECT d.phase FROM deployments d WHERE d.service_id = s.id ORDER BY d.created_at DESC LIMIT 1), 'none')
+	       CASE WHEN s.deleted_at IS NOT NULL THEN 'deleting' ELSE
+	         COALESCE((SELECT d.phase FROM deployments d WHERE d.service_id = s.id ORDER BY d.created_at DESC LIMIT 1), 'none') END
 	FROM services s
 	JOIN environments e ON e.id = s.environment_id
 	JOIN projects p ON p.id = e.project_id
@@ -129,6 +139,15 @@ func (a *API) getService(w http.ResponseWriter, r *http.Request) error {
 	s, err := scanService(a.DB.QueryRow(r.Context(), serviceSelect+` WHERE s.id = $1`, r.PathValue("id")))
 	if err != nil {
 		return err
+	}
+	if s.Kind == "model" {
+		g := &gatewayInfo{BaseURL: a.gatewayBaseURL()}
+		err := a.DB.QueryRow(r.Context(), `SELECT model_name, status, error FROM gateway_models WHERE service_id = $1`, s.ID).Scan(&g.Model, &g.Status, &g.Error)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		a.fillGateway(&g.Model, &g.Status, s.Project, s.Environment, s.Name)
+		s.Gateway = g
 	}
 	rows, err := a.DB.Query(r.Context(), `
 		SELECT d.id, d.release_id, r.version, d.server_id, d.phase, d.message, d.failure_reason, d.progress, d.created_at, d.updated_at
@@ -258,7 +277,7 @@ func (a *API) createRelease(w http.ResponseWriter, r *http.Request) error {
 	err := a.DB.QueryRow(r.Context(), `
 		SELECT s.environment_id, s.server_id, s.name, s.driver,
 		       (SELECT spec FROM releases WHERE service_id = s.id ORDER BY version DESC LIMIT 1)
-		FROM services s WHERE s.id = $1`, r.PathValue("id")).Scan(&envID, &serverID, &name, &driver, &prevSpec)
+		FROM services s WHERE s.id = $1 AND s.deleted_at IS NULL`, r.PathValue("id")).Scan(&envID, &serverID, &name, &driver, &prevSpec)
 	if err != nil {
 		return err
 	}
@@ -304,7 +323,7 @@ func (a *API) redeploy(w http.ResponseWriter, r *http.Request) error {
 	var serverID, releaseID, name string
 	err = tx.QueryRow(ctx, `
 		SELECT s.server_id, r.id, s.name FROM services s JOIN releases r ON r.service_id = s.id
-		WHERE s.id = $1 ORDER BY r.version DESC LIMIT 1`, r.PathValue("id")).Scan(&serverID, &releaseID, &name)
+		WHERE s.id = $1 AND s.deleted_at IS NULL ORDER BY r.version DESC LIMIT 1`, r.PathValue("id")).Scan(&serverID, &releaseID, &name)
 	if err != nil {
 		return err
 	}
@@ -380,7 +399,7 @@ func (a *API) prepareSpec(r *http.Request, envID, name, serverID string, app *sp
 		}
 		for _, m := range app.Models {
 			var modelServer string
-			err := a.DB.QueryRow(r.Context(), `SELECT server_id FROM services WHERE environment_id = $1 AND name = $2 AND kind = 'model'`, envID, m).Scan(&modelServer)
+			err := a.DB.QueryRow(r.Context(), `SELECT server_id FROM services WHERE environment_id = $1 AND name = $2 AND kind = 'model' AND deleted_at IS NULL`, envID, m).Scan(&modelServer)
 			if err != nil {
 				return nil, nil, errf(400, "model service %q not found in this environment", m)
 			}

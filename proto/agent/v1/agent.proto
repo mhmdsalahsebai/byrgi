@@ -9,7 +9,7 @@ option go_package = "byrgi/gen/agent/v1;agentv1";
 service AgentService {
   // Connect is a long-lived bidirectional stream. The agent sends Hello first,
   // then heartbeats and deployment status updates. The control plane pushes
-  // commands (deploy, stop) down the same stream.
+  // commands (deploy, stop, purge_cache) down the same stream.
   rpc Connect(stream AgentMessage) returns (stream ControlMessage);
 }
 
@@ -21,6 +21,7 @@ message AgentMessage {
     Heartbeat heartbeat = 2;
     DeploymentStatus status = 3;
     LogLine log = 4;
+    JobResult job_result = 5;
   }
 }
 
@@ -47,6 +48,16 @@ message Capabilities {
   bool nvidia_container_toolkit = 11;
   repeated Gpu gpus = 12;
   repeated string warnings = 13; // compatibility problems detected on the node
+  repeated CachedModel model_cache = 14;
+}
+
+// One model revision in the node's weight cache (<data-dir>/models).
+message CachedModel {
+  string repo = 1;
+  string commit = 2;
+  uint64 bytes = 3;
+  bool complete = 4;  // fully downloaded and checksum-verified
+  bool in_use = 5;    // mounted by a Byrgi container
 }
 
 message Gpu {
@@ -97,6 +108,13 @@ message DeploymentStatus {
   bool job_done = 8;
 }
 
+// Outcome of a job that is not tied to a deployment (e.g. cache cleanup).
+message JobResult {
+  string job_id = 1;
+  bool ok = 2;
+  string message = 3;
+}
+
 message LogLine {
   string deployment_id = 1;
   string line = 2;
@@ -109,7 +127,16 @@ message ControlMessage {
     DeployCommand deploy = 1;
     StopCommand stop = 2;
     Ack ack = 3;
+    PurgeCacheCommand purge_cache = 4;
   }
+}
+
+// Delete a model revision from the node's cache. The agent refuses when a
+// container still uses it.
+message PurgeCacheCommand {
+  string job_id = 1;
+  string repo = 2;
+  string commit = 3;
 }
 
 message Ack {

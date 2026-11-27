@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -50,6 +51,7 @@ func Collect(ctx context.Context, d *drivers.Docker, dataDir string) *agentv1.Ca
 		}
 	}
 	collectGPUs(ctx, c)
+	c.ModelCache = drivers.ListCache(ctx, d, filepath.Join(dataDir, "models"))
 	if c.DiskTotalBytes > 0 && len(c.Gpus) > 0 && c.DiskFreeBytes < 200<<30 {
 		c.Warnings = append(c.Warnings, "less than 200 GB free for model weights")
 	}

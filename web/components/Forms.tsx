@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
-import { addServer, createProject, deploy, setSecret, type FormState } from "@/app/(dash)/actions";
+import { addServer, createApiKey, createProject, deploy, setSecret, type FormState } from "@/app/(dash)/actions";
 
 const empty: FormState = {};
 
@@ -92,7 +92,7 @@ export function DeployForm({ kind, projects, servers }: { kind: "app" | "model";
         <label>Service name
           <input name="name" defaultValue={v.name} placeholder={kind === "model" ? "llm" : "chat"} pattern="[a-z0-9][a-z0-9\-]{0,38}" required />
         </label>
-        <label>Public domain <span className="hint">optional; point its DNS at the server</span>
+        <label>Public domain <span className="hint">{kind === "model" ? "the gateway reaches the model here; point its DNS at the server" : "optional; point its DNS at the server"}</span>
           <input name="domain" defaultValue={v.domain} placeholder={kind === "model" ? "llm.example.com" : "chat.example.com"} />
         </label>
       </div>
@@ -157,6 +157,55 @@ export function DeployForm({ kind, projects, servers }: { kind: "app" | "model";
         </div>
       )}
       <div><button type="submit" disabled={pending}>{pending ? "Checking…" : "Deploy"}</button></div>
+    </form>
+  );
+}
+
+export function ApiKeyForm({ project, disabled }: { project: string; disabled?: string }) {
+  const [state, action, pending] = useActionState(createApiKey, empty);
+  const v = state.values ?? {};
+  if (disabled) {
+    return (
+      <div className="card stack">
+        <h2>Create an API key</h2>
+        <div className="notice">{disabled}</div>
+      </div>
+    );
+  }
+  return (
+    <form action={action} className="card stack">
+      <h2>Create an API key</h2>
+      <input type="hidden" name="project" value={project} />
+      <p className="hint">A key can call every model in this project through the gateway, and nothing in other projects. Leave a limit empty for no limit.</p>
+      <div className="grid2">
+        <label>Name<input name="name" defaultValue={v.name} placeholder="backend-prod" maxLength={64} required /></label>
+        <label>Expires after <span className="hint">days; empty = never</span>
+          <input name="expires_in_days" type="number" min={0} max={3650} defaultValue={v.expires_in_days} placeholder="never" />
+        </label>
+        <label>Requests per minute<input name="rpm_limit" type="number" min={0} defaultValue={v.rpm_limit} placeholder="no limit" /></label>
+        <label>Tokens per minute<input name="tpm_limit" type="number" min={0} defaultValue={v.tpm_limit} placeholder="no limit" /></label>
+        <label>Parallel requests<input name="max_parallel" type="number" min={0} defaultValue={v.max_parallel} placeholder="no limit" /></label>
+        <label>Budget <span className="hint">USD, only for models with a configured cost</span>
+          <input name="max_budget" type="number" min={0} step="0.01" defaultValue={v.max_budget} placeholder="no limit" />
+        </label>
+        <label>Budget resets every <span className="hint">e.g. 30d, 1mo; empty = lifetime</span>
+          <input name="budget_duration" defaultValue={v.budget_duration} placeholder="lifetime" pattern="[0-9]{1,4}(s|m|h|d|mo)" />
+        </label>
+      </div>
+      {state.error && <p className="error">{state.error}</p>}
+      {state.result?.key && (
+        <div className="notice stack">
+          <b>Copy this key now. It is shown only once.</b>
+          <pre>{state.result.key}</pre>
+          {state.result.base_url && (
+            <pre>{`curl ${state.result.base_url}/chat/completions \\
+  -H "Authorization: Bearer ${state.result.key}" -H "Content-Type: application/json" \\
+  -d '{"model":"${state.result.models.split(", ")[0] || `${project}/<model>`}","messages":[{"role":"user","content":"Hello"}]}'`}</pre>
+          )}
+          <span className="hint">Models: {state.result.models || "none yet; models deployed in this project are added automatically"}</span>
+        </div>
+      )}
+      <div><button type="submit" disabled={pending}>{pending ? "Creating…" : "Create key"}</button></div>
     </form>
   );
 }

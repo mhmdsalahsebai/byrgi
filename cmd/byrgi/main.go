@@ -75,6 +75,18 @@ func main() {
 		err = simplePost(args, "redeploy")
 	case "inspect-model":
 		err = inspectModel(args)
+	case "gateway":
+		err = gatewayCmd(args)
+	case "keys":
+		err = keysCmd(args)
+	case "usage":
+		err = usageCmd(args)
+	case "models":
+		err = modelsCmd(args)
+	case "delete", "rm":
+		err = deleteCmd(args)
+	case "cache":
+		err = cacheCmd(args)
 	default:
 		usage()
 	}
@@ -97,6 +109,16 @@ func usage() {
   status SERVICE_ID                    show deployments and events
   stop SERVICE_ID | redeploy SERVICE_ID
   inspect-model OWNER/MODEL            license, size and VRAM estimate
+  delete SERVICE_ID                    stop and remove a service
+
+  gateway                              gateway status and base URL
+  keys PROJECT                         list gateway API keys
+  keys PROJECT create NAME [--rpm N --tpm N --parallel N --budget USD --budget-period 30d --expires-days N]
+  keys PROJECT limits KEY_ID [same limit flags]   replace a key's limits
+  keys PROJECT revoke KEY_ID
+  usage [--project P --days N]         requests and tokens by model, key and day
+  models                               model services with license, size and gateway state
+  cache SERVER [purge OWNER/MODEL COMMIT]  list or delete cached model weights
 `)
 	os.Exit(2)
 }
@@ -267,6 +289,8 @@ func gib(v any) string {
 	switch n := v.(type) {
 	case float64:
 		f = n
+	case int64:
+		f = float64(n)
 	case string:
 		fmt.Sscan(n, &f) //nolint:errcheck
 	}
