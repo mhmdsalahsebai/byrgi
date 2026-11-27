@@ -1,0 +1,121 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { api, ApiError } from "@/lib/api";
+
+export type FormState = { error?: string; code?: string; result?: Record<string, string>; values?: Record<string, string> };
+
+function fail(e: unknown): FormState {
+  if (e instanceof ApiError) return { error: e.message, code: String(e.details?.code ?? "") };
+  throw e;
+}
+
+export async function addServer(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const out = await api<{ install_command: string; expires_at: string }>("/api/v1/servers/join-tokens", {
+      method: "POST",
+      body: { name: String(formData.get("name") ?? "").trim() },
+    });
+    revalidatePath("/servers");
+    return { result: { command: out.install_command, expires_at: out.expires_at } };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function createProject(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    await api("/api/v1/projects", {
+      method: "POST",
+      body: { slug: String(formData.get("slug") ?? "").trim(), name: String(formData.get("name") ?? "").trim() },
+    });
+  } catch (e) {
+    return fail(e);
+  }
+  revalidatePath("/projects");
+  return {};
+}
+
+export async function setSecret(_: FormState, formData: FormData): Promise<FormState> {
+  const slug = String(formData.get("project"));
+  try {
+    await api(`/api/v1/projects/${encodeURIComponent(slug)}/secrets/${encodeURIComponent(String(formData.get("name")))}`, {
+      method: "PUT",
+      body: { value: String(formData.get("value") ?? "") },
+    });
+  } catch (e) {
+    return fail(e);
+  }
+  revalidatePath(`/projects/${slug}`);
+  return {};
+}
+
+function lines(v: FormDataEntryValue | null): string[] {
+  return String(v ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
+function pairs(v: FormDataEntryValue | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const l of lines(v)) {
+    const i = l.indexOf("=");
+    if (i > 0) out[l.slice(0, i).trim()] = l.slice(i + 1).trim();
+  }
+  return out;
+}
+
+export async function deploy(_: FormState, formData: FormData): Promise<FormState> {
+  const kind = formData.get("kind");
+  const num = (k: string) => Number(formData.get(k) || 0);
+  const body: Record<string, unknown> = {
+    project: formData.get("project"),
+    name: String(formData.get("name") ?? "").trim(),
+    server_id: formData.get("server_id"),
+    force: formData.get("force") === "on",
+  };
+  if (kind === "model") {
+    body.vllm = {
+      hf_repo: String(formData.get("hf_repo") ?? "").trim(),
+      revision: String(formData.get("revision") ?? "").trim(),
+      gpu_count: num("gpu_count") || 1,
+      domain: String(formData.get("domain") ?? "").trim(),
+      max_model_len: num("max_model_len"),
+      gpu_memory_utilization: num("gpu_memory_utilization"),
+      hf_token_secret: String(formData.get("hf_token_secret") ?? "").trim(),
+      license_ack: formData.get("license_ack") === "on",
+      extra_args: lines(formData.get("extra_args")),
+    };
+  } else {
+    body.app = {
+      image: String(formData.get("image") ?? "").trim(),
+      port: num("port"),
+      domain: String(formData.get("domain") ?? "").trim(),
+      env: pairs(formData.get("env")),
+      secrets: pairs(formData.get("secrets")),
+      models: lines(formData.get("models")),
+    };
+  }
+  let out: { service_id: string; api_key?: string; api_key_secret?: string };
+  try {
+    out = await api("/api/v1/services", { method: "POST", body });
+  } catch (e) {
+    // React resets the form after an action; send the input back so the
+    // user only has to tick the license / force box and resubmit.
+    const values: Record<string, string> = {};
+    formData.forEach((v, k) => { if (typeof v === "string") values[k] = v; });
+    return { ...fail(e), values };
+  }
+  if (out.api_key) {
+    // Show the generated model key once, on the result screen.
+    return { result: { service_id: out.service_id, api_key: out.api_key, api_key_secret: out.api_key_secret ?? "" } };
+  }
+  redirect(`/services/${out.service_id}`);
+}
+
+export async function serviceAction(formData: FormData) {
+  const id = String(formData.get("id"));
+  const action = String(formData.get("action"));
+  if (action !== "redeploy" && action !== "stop") return;
+  await api(`/api/v1/services/${id}/${action}`, { method: "POST", body: {} });
+  revalidatePath(`/services/${id}`);
+}

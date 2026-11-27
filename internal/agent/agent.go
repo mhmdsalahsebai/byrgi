@@ -1,0 +1,302 @@
+package agent
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"sync"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/keepalive"
+
+	agentv1 "byrgi/gen/agent/v1"
+	"byrgi/internal/agent/drivers"
+	"byrgi/internal/agent/sysinfo"
+)
+
+type Agent struct {
+	ConfigDir string
+	DataDir   string
+	Version   string
+	Docker    *drivers.Docker
+	Drivers   []drivers.Driver
+	Log       *slog.Logger
+
+	mu       sync.Mutex
+	inFlight map[string]context.CancelFunc // deployment ID -> cancel
+	reported map[string]bool               // dead containers already reported
+	out      chan *agentv1.AgentMessage
+}
+
+// Run connects to the control plane and reconnects with backoff forever.
+func (a *Agent) Run(ctx context.Context) error {
+	cfg, tlsCfg, err := loadConfig(a.ConfigDir)
+	if err != nil {
+		return err
+	}
+	u, err := url.Parse(cfg.URL)
+	if err != nil {
+		return err
+	}
+	target := u.Host
+	if u.Port() == "" {
+		target += ":443"
+	}
+	conn, err := grpc.NewClient(target,
+		grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)),
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 30 * time.Second, Timeout: 10 * time.Second, PermitWithoutStream: true}),
+	)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	client := agentv1.NewAgentServiceClient(conn)
+
+	a.inFlight = map[string]context.CancelFunc{}
+	a.reported = map[string]bool{}
+	a.out = make(chan *agentv1.AgentMessage, 256)
+
+	backoff := time.Second
+	for ctx.Err() == nil {
+		start := time.Now()
+		err := a.session(ctx, client)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if time.Since(start) > time.Minute {
+			backoff = time.Second
+		}
+		a.Log.Warn("disconnected from control plane", "err", err, "retry_in", backoff)
+		select {
+		case <-ctx.Done():
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, 30*time.Second)
+	}
+	return nil
+}
+
+// session runs one stream until it breaks. Deploys keep running across
+// sessions; their status messages queue in a.out until the next session.
+func (a *Agent) session(ctx context.Context, client agentv1.AgentServiceClient) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stream, err := client.Connect(ctx)
+	if err != nil {
+		return err
+	}
+	hello := &agentv1.AgentMessage{Msg: &agentv1.AgentMessage_Hello{Hello: &agentv1.Hello{
+		AgentVersion: a.Version, Capabilities: sysinfo.Collect(ctx, a.Docker, a.DataDir),
+	}}}
+	if err := stream.Send(hello); err != nil {
+		return err
+	}
+	first, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+	if first.GetAck() == nil {
+		return fmt.Errorf("expected ack from control plane")
+	}
+	a.Log.Info("connected to control plane", "server_id", first.GetAck().ServerId)
+
+	errc := make(chan error, 3)
+	// Single sender: gRPC streams do not allow concurrent Send calls.
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				errc <- nil
+				return
+			case m := <-a.out:
+				if err := stream.Send(m); err != nil {
+					a.requeue(m)
+					errc <- err
+					return
+				}
+			}
+		}
+	}()
+	go func() {
+		t := time.NewTicker(15 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				a.send(&agentv1.AgentMessage{Msg: &agentv1.AgentMessage_Heartbeat{Heartbeat: &agentv1.Heartbeat{
+					Capabilities: sysinfo.Collect(ctx, a.Docker, a.DataDir)}}})
+				a.reportDeadContainers(ctx)
+			}
+		}
+	}()
+	go func() {
+		for {
+			msg, err := stream.Recv()
+			if err != nil {
+				errc <- err
+				return
+			}
+			a.handle(msg)
+		}
+	}()
+	return <-errc
+}
+
+func (a *Agent) send(m *agentv1.AgentMessage) {
+	select {
+	case a.out <- m:
+	default:
+		a.Log.Warn("outbound queue full; dropping message")
+	}
+}
+
+// requeue keeps a status update that failed to send, for the next session.
+// Progress-only updates are not worth keeping.
+func (a *Agent) requeue(m *agentv1.AgentMessage) {
+	if st := m.GetStatus(); st != nil && (st.JobDone || st.Phase != agentv1.DeploymentPhase_DEPLOYMENT_PHASE_DOWNLOADING) {
+		a.send(m)
+	}
+}
+
+func (a *Agent) status(jobID, deploymentID string, phase agentv1.DeploymentPhase, msg string, progress float64, reason agentv1.FailureReason, containerID string, done bool) {
+	a.send(&agentv1.AgentMessage{Msg: &agentv1.AgentMessage_Status{Status: &agentv1.DeploymentStatus{
+		JobId: jobID, DeploymentId: deploymentID, Phase: phase, Message: truncate(msg, 4000),
+		Progress: progress, FailureReason: reason, ContainerId: containerID, JobDone: done,
+	}}})
+}
+
+func (a *Agent) handle(msg *agentv1.ControlMessage) {
+	switch m := msg.Msg.(type) {
+	case *agentv1.ControlMessage_Deploy:
+		a.startDeploy(m.Deploy)
+	case *agentv1.ControlMessage_Stop:
+		go a.stop(m.Stop)
+	}
+}
+
+func (a *Agent) startDeploy(cmd *agentv1.DeployCommand) {
+	a.mu.Lock()
+	if _, busy := a.inFlight[cmd.DeploymentId]; busy {
+		a.mu.Unlock()
+		return // re-sent after a reconnect while still working on it
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.inFlight[cmd.DeploymentId] = cancel
+	a.mu.Unlock()
+
+	go func() {
+		defer func() {
+			a.mu.Lock()
+			delete(a.inFlight, cmd.DeploymentId)
+			a.mu.Unlock()
+			cancel()
+		}()
+		a.deploy(ctx, cmd)
+	}()
+}
+
+func (a *Agent) deploy(ctx context.Context, cmd *agentv1.DeployCommand) {
+	log := a.Log.With("deployment", cmd.DeploymentId, "service", cmd.ServiceName)
+	failed := func(err error, containerID string) {
+		log.Error("deploy failed", "err", err)
+		a.status(cmd.JobId, cmd.DeploymentId, agentv1.DeploymentPhase_DEPLOYMENT_PHASE_FAILED, err.Error(), 0, drivers.ReasonOf(err), containerID, true)
+	}
+
+	// Already running from an earlier attempt of this same job?
+	if cs, err := a.Docker.FindDeployment(ctx, cmd.DeploymentId); err == nil {
+		for _, c := range cs {
+			if c.State == "running" {
+				a.status(cmd.JobId, cmd.DeploymentId, agentv1.DeploymentPhase_DEPLOYMENT_PHASE_RUNNING, "running", 1, 0, c.ID, true)
+				return
+			}
+		}
+	}
+
+	d, err := drivers.For(cmd, a.Drivers...)
+	if err != nil {
+		failed(err, "")
+		return
+	}
+	if err := d.Validate(cmd); err != nil {
+		failed(err, "")
+		return
+	}
+	log.Info("deploying", "driver", d.Name())
+	report := func(phase agentv1.DeploymentPhase, msg string, progress float64) {
+		a.status(cmd.JobId, cmd.DeploymentId, phase, msg, progress, 0, "", false)
+	}
+	id, err := d.Apply(ctx, cmd, report)
+	if err != nil {
+		// Roll back: remove the new container; the previous release (if
+		// any) was never touched and keeps serving.
+		a.Docker.RemoveDeployment(context.Background(), cmd.DeploymentId) //nolint:errcheck
+		msg := err.Error()
+		if cmd.PreviousDeploymentId != "" {
+			msg += "\n(previous release is still serving)"
+		}
+		log.Error("deploy failed", "err", err)
+		a.status(cmd.JobId, cmd.DeploymentId, agentv1.DeploymentPhase_DEPLOYMENT_PHASE_FAILED, msg, 0, drivers.ReasonOf(err), id, true)
+		return
+	}
+
+	// Healthy: retire the previous release.
+	if cmd.PreviousDeploymentId != "" {
+		if err := a.Docker.RemoveDeployment(context.Background(), cmd.PreviousDeploymentId); err != nil {
+			log.Error("stop previous deployment", "err", err)
+		} else {
+			a.status("", cmd.PreviousDeploymentId, agentv1.DeploymentPhase_DEPLOYMENT_PHASE_STOPPED, "replaced by a newer release", 0, 0, "", false)
+		}
+	}
+	log.Info("deployment running", "container", id)
+	a.status(cmd.JobId, cmd.DeploymentId, agentv1.DeploymentPhase_DEPLOYMENT_PHASE_RUNNING, "running", 1, 0, id, true)
+}
+
+func (a *Agent) stop(cmd *agentv1.StopCommand) {
+	a.mu.Lock()
+	if cancel, ok := a.inFlight[cmd.DeploymentId]; ok {
+		cancel() // abort an in-progress deploy
+	}
+	a.mu.Unlock()
+	if err := a.Docker.RemoveDeployment(context.Background(), cmd.DeploymentId); err != nil {
+		a.status(cmd.JobId, cmd.DeploymentId, agentv1.DeploymentPhase_DEPLOYMENT_PHASE_FAILED, "stop failed: "+err.Error(), 0, agentv1.FailureReason_FAILURE_REASON_INTERNAL, "", true)
+		return
+	}
+	a.status(cmd.JobId, cmd.DeploymentId, agentv1.DeploymentPhase_DEPLOYMENT_PHASE_STOPPED, "stopped", 0, 0, "", true)
+}
+
+// reportDeadContainers tells the control plane about Byrgi containers that
+// died after they were running (crash loops exhausted, killed, etc.).
+func (a *Agent) reportDeadContainers(ctx context.Context) {
+	cs, err := a.Docker.C.ContainerList(ctx, containerListDead())
+	if err != nil {
+		return
+	}
+	for _, c := range cs {
+		dep := c.Labels[drivers.LabelDeployment]
+		a.mu.Lock()
+		_, deploying := a.inFlight[dep]
+		seen := a.reported[c.ID]
+		if !deploying && !seen {
+			a.reported[c.ID] = true
+		}
+		a.mu.Unlock()
+		if dep == "" || deploying || seen {
+			continue
+		}
+		tail := a.Docker.Tail(ctx, c.ID, 20)
+		a.status("", dep, agentv1.DeploymentPhase_DEPLOYMENT_PHASE_FAILED, "container stopped unexpectedly ("+c.Status+")\n"+tail, 0,
+			agentv1.FailureReason_FAILURE_REASON_CONTAINER_EXITED, c.ID, false)
+	}
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[len(s)-n:] // keep the end: that is where errors are
+}

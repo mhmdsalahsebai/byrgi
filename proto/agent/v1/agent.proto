@@ -1,0 +1,167 @@
+syntax = "proto3";
+
+package byrgi.agent.v1;
+
+option go_package = "byrgi/gen/agent/v1;agentv1";
+
+// AgentService is served by the control plane. Node agents dial OUT to it over
+// mTLS; the client certificate's CommonName is the server ID issued at join.
+service AgentService {
+  // Connect is a long-lived bidirectional stream. The agent sends Hello first,
+  // then heartbeats and deployment status updates. The control plane pushes
+  // commands (deploy, stop) down the same stream.
+  rpc Connect(stream AgentMessage) returns (stream ControlMessage);
+}
+
+// ---------- agent -> control plane ----------
+
+message AgentMessage {
+  oneof msg {
+    Hello hello = 1;
+    Heartbeat heartbeat = 2;
+    DeploymentStatus status = 3;
+    LogLine log = 4;
+  }
+}
+
+message Hello {
+  string agent_version = 1;
+  Capabilities capabilities = 2;
+}
+
+message Heartbeat {
+  Capabilities capabilities = 1;
+}
+
+message Capabilities {
+  string hostname = 1;
+  string os = 2;
+  string arch = 3;
+  string docker_version = 4;
+  int32 cpu_count = 5;
+  uint64 memory_bytes = 6;
+  uint64 disk_free_bytes = 7;   // free space on the model cache volume
+  uint64 disk_total_bytes = 8;
+  string nvidia_driver_version = 9;
+  string cuda_version = 10;
+  bool nvidia_container_toolkit = 11;
+  repeated Gpu gpus = 12;
+  repeated string warnings = 13; // compatibility problems detected on the node
+}
+
+message Gpu {
+  int32 index = 1;
+  string uuid = 2;
+  string name = 3;
+  uint64 memory_total_bytes = 4;
+  uint64 memory_used_bytes = 5;
+  string compute_capability = 6;
+}
+
+enum DeploymentPhase {
+  DEPLOYMENT_PHASE_UNSPECIFIED = 0;
+  DEPLOYMENT_PHASE_PULLING = 1;      // pulling the container image
+  DEPLOYMENT_PHASE_DOWNLOADING = 2;  // downloading model weights
+  DEPLOYMENT_PHASE_VERIFYING = 3;    // verifying weight checksums
+  DEPLOYMENT_PHASE_STARTING = 4;     // container started, waiting for readiness
+  DEPLOYMENT_PHASE_RUNNING = 5;
+  DEPLOYMENT_PHASE_FAILED = 6;
+  DEPLOYMENT_PHASE_STOPPED = 7;
+}
+
+// Typed failure reasons so the UI can explain what went wrong.
+enum FailureReason {
+  FAILURE_REASON_UNSPECIFIED = 0;
+  FAILURE_REASON_IMAGE_PULL = 1;
+  FAILURE_REASON_DOWNLOAD = 2;
+  FAILURE_REASON_CHECKSUM = 3;
+  FAILURE_REASON_GPU_OOM = 4;
+  FAILURE_REASON_NO_GPU = 5;
+  FAILURE_REASON_DISK_FULL = 6;
+  FAILURE_REASON_READINESS_TIMEOUT = 7;
+  FAILURE_REASON_CONTAINER_EXITED = 8;
+  FAILURE_REASON_INVALID_SPEC = 9;
+  FAILURE_REASON_INTERNAL = 10;
+}
+
+message DeploymentStatus {
+  string job_id = 1;
+  string deployment_id = 2;
+  DeploymentPhase phase = 3;
+  string message = 4;
+  FailureReason failure_reason = 5;
+  // Progress for long phases (downloads), 0..1.
+  double progress = 6;
+  string container_id = 7;
+  // Set when the job reached a terminal state (RUNNING, FAILED, STOPPED).
+  bool job_done = 8;
+}
+
+message LogLine {
+  string deployment_id = 1;
+  string line = 2;
+}
+
+// ---------- control plane -> agent ----------
+
+message ControlMessage {
+  oneof msg {
+    DeployCommand deploy = 1;
+    StopCommand stop = 2;
+    Ack ack = 3;
+  }
+}
+
+message Ack {
+  string server_id = 1;
+}
+
+message DeployCommand {
+  string job_id = 1;
+  string deployment_id = 2;
+  string service_id = 3;
+  string service_name = 4;
+  string project_slug = 5;
+  string environment = 6;
+  // Deployment the new one replaces; the agent stops it only after the new
+  // one is healthy (and keeps it running if the new one fails).
+  string previous_deployment_id = 7;
+
+  oneof spec {
+    AppSpec app = 10;
+    VllmSpec vllm = 11;
+  }
+}
+
+message StopCommand {
+  string job_id = 1;
+  string deployment_id = 2;
+}
+
+message AppSpec {
+  string image = 1;
+  int32 port = 2;                  // container port Traefik routes to
+  string domain = 3;               // optional public hostname
+  map<string, string> env = 4;     // secrets already decrypted
+  repeated string command = 5;
+  repeated VolumeMount volumes = 6;
+}
+
+message VolumeMount {
+  string name = 1;   // named docker volume (scoped per project by the agent)
+  string target = 2;
+}
+
+message VllmSpec {
+  string hf_repo = 1;              // e.g. Qwen/Qwen2.5-7B-Instruct
+  string revision = 2;             // branch, tag or commit; default "main"
+  int32 gpu_count = 3;
+  string image = 4;                // default vllm/vllm-openai:<pinned>
+  string served_model_name = 5;
+  string domain = 6;               // optional public hostname (the gateway routes via LiteLLM)
+  string api_key = 7;              // passed to vLLM --api-key
+  string hf_token = 8;             // for gated models
+  int32 max_model_len = 9;
+  double gpu_memory_utilization = 10;
+  repeated string extra_args = 11;
+}

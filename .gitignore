@@ -1,0 +1,8 @@
+.cache/
+bin/
+/data/
+web/node_modules/
+web/.next/
+.env
+*.part
+*.tsbuildinfo
