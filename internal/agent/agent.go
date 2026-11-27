@@ -30,6 +30,9 @@ type Agent struct {
 	inFlight map[string]context.CancelFunc // deployment ID -> cancel
 	reported map[string]bool               // dead containers already reported
 	out      chan *agentv1.AgentMessage
+	followed map[string]bool               // MCP gateway containers whose call log is followed
+	resume   map[string]time.Time          // where a broken log stream continues
+	started  time.Time
 }
 
 // Run connects to the control plane and reconnects with backoff forever.
@@ -59,6 +62,10 @@ func (a *Agent) Run(ctx context.Context) error {
 	a.inFlight = map[string]context.CancelFunc{}
 	a.reported = map[string]bool{}
 	a.out = make(chan *agentv1.AgentMessage, 256)
+	a.followed = map[string]bool{}
+	a.resume = map[string]time.Time{}
+	a.started = time.Now()
+	go a.followGateways(ctx)
 
 	backoff := time.Second
 	for ctx.Err() == nil {
@@ -159,7 +166,7 @@ func (a *Agent) send(m *agentv1.AgentMessage) {
 // requeue keeps a status update that failed to send, for the next session.
 // Progress-only updates are not worth keeping.
 func (a *Agent) requeue(m *agentv1.AgentMessage) {
-	if m.GetJobResult() != nil {
+	if m.GetJobResult() != nil || m.GetToolCall() != nil {
 		a.send(m)
 	} else if st := m.GetStatus(); st != nil && (st.JobDone || st.Phase != agentv1.DeploymentPhase_DEPLOYMENT_PHASE_DOWNLOADING) {
 		a.send(m)
@@ -319,6 +326,63 @@ func (a *Agent) reportDeadContainers(ctx context.Context) {
 		tail := a.Docker.Tail(ctx, c.ID, 20)
 		a.status("", dep, agentv1.DeploymentPhase_DEPLOYMENT_PHASE_FAILED, "container stopped unexpectedly ("+c.Status+")\n"+tail, 0,
 			agentv1.FailureReason_FAILURE_REASON_CONTAINER_EXITED, c.ID, false)
+	}
+}
+
+// followGateways tails the call log of every running MCP gateway and sends
+// each tool call to the control plane for the audit log. It runs for the
+// agent's lifetime, independent of control plane sessions (calls queue up
+// while disconnected). Gateways that were already running when the agent
+// started are read from that moment; calls made while the agent was down
+// are not recovered.
+func (a *Agent) followGateways(ctx context.Context) {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		if gws, err := a.Docker.RunningGateways(ctx); err == nil {
+			for id, dep := range gws {
+				a.mu.Lock()
+				seen := a.followed[id]
+				a.followed[id] = true
+				since, resuming := a.resume[id]
+				a.mu.Unlock()
+				if seen {
+					continue
+				}
+				if !resuming {
+					if ins, err := a.Docker.C.ContainerInspect(ctx, id); err == nil && ins.State != nil {
+						if st, err := time.Parse(time.RFC3339Nano, ins.State.StartedAt); err == nil && st.Before(a.started) {
+							since = a.started
+						}
+					}
+				}
+				go func(id, dep string, since time.Time) {
+					last, err := a.Docker.FollowToolCalls(ctx, id, dep, since, func(c *agentv1.ToolCall) {
+						a.send(&agentv1.AgentMessage{Msg: &agentv1.AgentMessage_ToolCall{ToolCall: c}})
+					})
+					if err != nil && ctx.Err() == nil {
+						a.Log.Warn("follow MCP gateway log", "container", id[:12], "err", err)
+					}
+					// Stopped (or the stream broke): a later pass picks it up again if it still runs.
+					a.mu.Lock()
+					delete(a.followed, id)
+					a.resume[id] = last
+					a.mu.Unlock()
+				}(id, dep, since)
+			}
+			a.mu.Lock()
+			for id := range a.resume {
+				if _, running := gws[id]; !running && !a.followed[id] {
+					delete(a.resume, id)
+				}
+			}
+			a.mu.Unlock()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
 	}
 }
 

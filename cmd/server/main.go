@@ -26,6 +26,7 @@ import (
 	"byrgi/internal/db"
 	"byrgi/internal/gateway"
 	"byrgi/internal/hf"
+	"byrgi/internal/mcp"
 	"byrgi/internal/pki"
 	"byrgi/internal/secrets"
 )
@@ -126,14 +127,23 @@ func main() {
 		go (&gateway.UsageSync{Byrgi: pool, LiteLLM: lpool, Log: log}).Run(ctx)
 	}
 
+	// MCP catalog: BYRGI_MCP_CATALOG_URL=off disables it (air-gapped installs).
+	var catalog *mcp.Catalog
+	if u := os.Getenv("BYRGI_MCP_CATALOG_URL"); u != "off" {
+		catalog = mcp.New(u)
+	}
+
 	cp := controlplane.New(pool, box, log)
 	cp.OnChange = rec.Kick
+	if catalog != nil {
+		cp.ToolServer = catalog.ToolServer
+	}
 	go cp.ListenJobs(ctx)
 	go cp.MarkStaleOffline(ctx)
 
 	a := &api.API{
 		DB: pool, Box: box, CA: ca, Log: log,
-		Gateway: gw, Reconciler: rec,
+		Gateway: gw, Reconciler: rec, Catalog: catalog,
 		HF: func(token string) *hf.Client {
 			c := hf.NewClient(token)
 			c.Endpoint = env("BYRGI_HF_ENDPOINT", hf.DefaultEndpoint)

@@ -21,16 +21,57 @@ type serviceIn struct {
 	Environment string     `json:"environment,omitempty"`
 	Name        string     `json:"name"`
 	ServerID    string     `json:"server_id"`
-	App         *spec.App  `json:"app,omitempty"`
-	VLLM        *spec.VLLM `json:"vllm,omitempty"`
+	specIn
 	// Force skips the VRAM fit check (the license check cannot be skipped).
 	Force bool `json:"force,omitempty"`
 }
 
 type releaseIn struct {
-	App   *spec.App  `json:"app,omitempty"`
-	VLLM  *spec.VLLM `json:"vllm,omitempty"`
-	Force bool       `json:"force,omitempty"`
+	specIn
+	Force bool `json:"force,omitempty"`
+}
+
+// specIn holds exactly one workload spec.
+type specIn struct {
+	App   *spec.App        `json:"app,omitempty"`
+	VLLM  *spec.VLLM       `json:"vllm,omitempty"`
+	MCP   *spec.MCPGateway `json:"mcp,omitempty"`
+	Agent *spec.Agent      `json:"agent,omitempty"`
+}
+
+// kind returns the service kind and driver, or "" unless exactly one spec is set.
+func (s *specIn) kind() (kind, driver string) {
+	n := 0
+	if s.App != nil {
+		n, kind, driver = n+1, "app", "app"
+	}
+	if s.VLLM != nil {
+		n, kind, driver = n+1, "model", "model.vllm"
+	}
+	if s.MCP != nil {
+		n, kind, driver = n+1, "mcp", "mcp.gateway"
+	}
+	if s.Agent != nil {
+		n, kind, driver = n+1, "agent", "agent.cagent"
+	}
+	if n != 1 {
+		return "", ""
+	}
+	return kind, driver
+}
+
+// tokenSecret is the project secret that holds a service's generated key.
+func tokenSecret(kind, name string) string {
+	n := strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
+	switch kind {
+	case "model":
+		return "MODEL_" + n + "_API_KEY"
+	case "mcp":
+		return "MCP_" + n + "_TOKEN"
+	case "agent":
+		return "AGENT_" + n + "_TOKEN"
+	}
+	return ""
 }
 
 type deployment struct {
@@ -107,6 +148,9 @@ func endpointFor(s *serviceOut) string {
 	}
 	if s.Kind == "model" {
 		return "https://" + probe.Domain + "/v1"
+	}
+	if s.Kind == "agent" {
+		return "https://" + probe.Domain + "/api"
 	}
 	return "https://" + probe.Domain
 }
@@ -203,8 +247,9 @@ func (a *API) createService(w http.ResponseWriter, r *http.Request) error {
 	if !spec.ValidName(in.Name) {
 		return errf(400, "service name must be lowercase letters, digits and dashes")
 	}
-	if (in.App == nil) == (in.VLLM == nil) {
-		return errf(400, "exactly one of app or vllm is required")
+	kind, driver := in.kind()
+	if kind == "" {
+		return errf(400, "exactly one of app, vllm, mcp or agent is required")
 	}
 	envID, err := a.envID(r, in.Project, in.Environment)
 	if err != nil {
@@ -218,15 +263,30 @@ func (a *API) createService(w http.ResponseWriter, r *http.Request) error {
 		return errf(400, "server_id %q not found", in.ServerID)
 	}
 
-	kind, driver := "app", "app"
-	var apiKey string
-	if in.VLLM != nil {
-		kind, driver = "model", "model.vllm"
+	var apiKey, keySecret string
+	switch kind {
+	case "model":
 		in.VLLM.ApplyDefaults(in.Name)
-		in.VLLM.APIKeySecret = "MODEL_" + strings.ToUpper(strings.ReplaceAll(in.Name, "-", "_")) + "_API_KEY"
-		apiKey = randomToken("sk-byrgi-", 24)
+		keySecret, apiKey = tokenSecret(kind, in.Name), randomToken("sk-byrgi-", 24)
+		in.VLLM.APIKeySecret = keySecret
+	case "mcp":
+		in.MCP.ApplyDefaults()
+		keySecret, apiKey = tokenSecret(kind, in.Name), randomToken("mcp-byrgi-", 24)
+		in.MCP.APIKeySecret = keySecret
+		var exists bool
+		if err := a.DB.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM services WHERE environment_id = $1 AND kind = 'mcp' AND deleted_at IS NULL)`, envID).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			return &httpError{Status: 409, Message: "this environment already has an MCP gateway; add servers to it instead",
+				Details: map[string]any{"code": "mcp_gateway_exists"}}
+		}
+	case "agent":
+		in.Agent.ApplyDefaults()
+		keySecret, apiKey = tokenSecret(kind, in.Name), randomToken("ag-byrgi-", 24)
+		in.Agent.APIKeySecret = keySecret
 	}
-	specJSON, model, err := a.prepareSpec(r, envID, in.Name, in.ServerID, in.App, in.VLLM, in.Force)
+	specJSON, model, err := a.prepareSpec(r, envID, in.Name, in.ServerID, &in.specIn, in.Force)
 	if err != nil {
 		return err
 	}
@@ -242,6 +302,13 @@ func (a *API) createService(w http.ResponseWriter, r *http.Request) error {
 		envID, in.ServerID, in.Name, kind, driver).Scan(&serviceID); err != nil {
 		return err
 	}
+	// Same transaction as the deploy job, so the agent never gets a job
+	// whose key secret does not exist yet.
+	if apiKey != "" {
+		if err := a.setSecretIn(r.Context(), tx, envID, keySecret, apiKey); err != nil {
+			return err
+		}
+	}
 	deploymentID, err := a.release(r.Context(), tx, serviceID, in.ServerID, specJSON)
 	if err != nil {
 		return err
@@ -249,18 +316,13 @@ func (a *API) createService(w http.ResponseWriter, r *http.Request) error {
 	if err := tx.Commit(r.Context()); err != nil {
 		return err
 	}
-	if apiKey != "" {
-		if err := a.setSecret(r, envID, in.VLLM.APIKeySecret, apiKey); err != nil {
-			return err
-		}
-	}
 	a.recordModel(r.Context(), model)
 	a.audit(r.Context(), "service.create", in.Project+"/"+in.Name, map[string]string{"driver": driver, "deployment_id": deploymentID})
 
 	out := map[string]any{"service_id": serviceID, "deployment_id": deploymentID}
 	if apiKey != "" {
 		out["api_key"] = apiKey // shown once; stored encrypted as a project secret
-		out["api_key_secret"] = in.VLLM.APIKeySecret
+		out["api_key_secret"] = keySecret
 	}
 	writeJSON(w, 201, out)
 	return nil
@@ -281,16 +343,26 @@ func (a *API) createRelease(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if (driver == "app") != (in.App != nil) || (driver == "model.vllm") != (in.VLLM != nil) {
+	if _, d := in.kind(); d != driver {
 		return errf(400, "spec type does not match service driver %s", driver)
 	}
-	if in.VLLM != nil {
-		var prev spec.VLLM
-		json.Unmarshal(prevSpec, &prev) //nolint:errcheck
-		in.VLLM.ApplyDefaults(name)
-		in.VLLM.APIKeySecret = prev.APIKeySecret // the key is stable across releases
+	// The generated key is stable across releases.
+	var prev struct {
+		APIKeySecret string `json:"api_key_secret"`
 	}
-	specJSON, model, err := a.prepareSpec(r, envID, name, serverID, in.App, in.VLLM, in.Force)
+	json.Unmarshal(prevSpec, &prev) //nolint:errcheck
+	switch {
+	case in.VLLM != nil:
+		in.VLLM.ApplyDefaults(name)
+		in.VLLM.APIKeySecret = prev.APIKeySecret
+	case in.MCP != nil:
+		in.MCP.ApplyDefaults()
+		in.MCP.APIKeySecret = prev.APIKeySecret
+	case in.Agent != nil:
+		in.Agent.ApplyDefaults()
+		in.Agent.APIKeySecret = prev.APIKeySecret
+	}
+	specJSON, model, err := a.prepareSpec(r, envID, name, serverID, &in.specIn, in.Force)
 	if err != nil {
 		return err
 	}
@@ -392,7 +464,16 @@ func (a *API) release(ctx context.Context, tx pgx.Tx, serviceID, serverID string
 }
 
 // prepareSpec validates the spec and, for models, runs the license and VRAM checks.
-func (a *API) prepareSpec(r *http.Request, envID, name, serverID string, app *spec.App, v *spec.VLLM, force bool) ([]byte, *hf.ModelInfo, error) {
+func (a *API) prepareSpec(r *http.Request, envID, name, serverID string, in *specIn, force bool) ([]byte, *hf.ModelInfo, error) {
+	app, v := in.App, in.VLLM
+	switch {
+	case in.MCP != nil:
+		raw, err := a.prepareMCP(r.Context(), envID, in.MCP)
+		return raw, nil, err
+	case in.Agent != nil:
+		raw, err := a.prepareAgent(r.Context(), envID, serverID, in.Agent)
+		return raw, nil, err
+	}
 	if app != nil {
 		if err := app.Validate(); err != nil {
 			return nil, nil, errf(400, "%v", err)

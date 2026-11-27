@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -21,6 +22,7 @@ import (
 	agentv1 "byrgi/gen/agent/v1"
 	"byrgi/internal/jobs"
 	"byrgi/internal/secrets"
+	"byrgi/internal/spec"
 )
 
 type Service struct {
@@ -31,6 +33,9 @@ type Service struct {
 	// OnChange is called after a deployment changes state (the gateway
 	// reconciler uses it to register or remove models promptly).
 	OnChange func()
+	// ToolServer names the MCP server that offers tool among the gateway's
+	// servers (from the catalog); nil or "" when unknown.
+	ToolServer func(tool string, servers []string) string
 
 	mu    sync.Mutex
 	conns map[string]*conn // server ID -> active stream
@@ -151,6 +156,10 @@ func (s *Service) recvLoop(ctx context.Context, stream agentv1.AgentService_Conn
 			if err := s.recordJobResult(ctx, serverID, m.JobResult); err != nil {
 				log.Error("record job result", "err", err, "job", m.JobResult.JobId)
 			}
+		case *agentv1.AgentMessage_ToolCall:
+			if err := s.recordToolCall(ctx, serverID, m.ToolCall); err != nil {
+				log.Error("record tool call", "err", err, "deployment", m.ToolCall.DeploymentId)
+			}
 		case *agentv1.AgentMessage_Log:
 			// Logs are read from the node on demand; streaming comes later.
 		}
@@ -239,11 +248,106 @@ func (s *Service) recordStatus(ctx context.Context, serverID string, st *agentv1
 		return errors.New("deployment belongs to another server")
 	}
 	s.setDeployment(ctx, st.DeploymentId, phase, failureName(st.FailureReason), st.Message, st.Progress, st.ContainerId)
+	if phase == "running" {
+		if err := s.retireOthers(ctx, st.DeploymentId); err != nil {
+			s.Log.Error("retire older deployments", "err", err, "deployment", st.DeploymentId)
+		}
+	}
 	if phase == "running" || phase == "stopped" || phase == "failed" {
 		s.changed()
 	}
 	if st.JobDone && st.JobId != "" {
 		return jobs.Finish(ctx, s.DB, st.JobId, phase != "failed", st.Message)
+	}
+	return nil
+}
+
+// recordToolCall writes an MCP tool call to the audit log, attributed to the
+// project environment whose gateway served it.
+func (s *Service) recordToolCall(ctx context.Context, serverID string, c *agentv1.ToolCall) error {
+	var owner, project, env, service string
+	var raw []byte
+	err := s.DB.QueryRow(ctx, `
+		SELECT d.server_id, p.slug, e.name, sv.name, r.spec
+		FROM deployments d
+		JOIN releases r ON r.id = d.release_id
+		JOIN services sv ON sv.id = d.service_id
+		JOIN environments e ON e.id = sv.environment_id
+		JOIN projects p ON p.id = e.project_id
+		WHERE d.id = $1 AND sv.kind = 'mcp'`, c.DeploymentId).Scan(&owner, &project, &env, &service, &raw)
+	if err != nil {
+		return err
+	}
+	if owner != serverID {
+		return errors.New("deployment belongs to another server")
+	}
+	var g spec.MCPGateway
+	json.Unmarshal(raw, &g) //nolint:errcheck
+	var mcpServer string
+	var names []string
+	for _, srv := range g.Servers {
+		names = append(names, srv.Name)
+		for _, t := range srv.Tools {
+			if t == c.Tool {
+				mcpServer = srv.Name
+			}
+		}
+	}
+	if mcpServer == "" && s.ToolServer != nil {
+		mcpServer = s.ToolServer(c.Tool, names)
+	}
+	details, _ := json.Marshal(map[string]any{
+		"tool": c.Tool, "mcp_server": mcpServer, "completed": c.Completed, "duration_ms": c.DurationMs,
+		"project": project, "environment": env, "gateway": service, "deployment_id": c.DeploymentId,
+	})
+	started := time.UnixMilli(c.StartedUnixMs)
+	if c.StartedUnixMs == 0 {
+		started = time.Now()
+	}
+	_, err = s.DB.Exec(ctx, `INSERT INTO audit_log (actor, action, target, details, created_at) VALUES ($1, 'mcp.tool_call', $2, $3, $4)`,
+		"mcp:"+project+"/"+env+"/"+service, project+"/"+env+"/"+c.Tool, details, started)
+	return err
+}
+
+// retireOthers keeps exactly one release of a service serving. When a
+// deployment is running, every older one that is still live gets a stop job.
+// The agent only replaces the deployment that was running when the job was
+// sent, so this covers releases sent while the previous one was still
+// starting. A late older deployment that comes up after a newer one is
+// already running is stopped itself.
+func (s *Service) retireOthers(ctx context.Context, deploymentID string) error {
+	rows, err := s.DB.Query(ctx, `
+		WITH me AS (SELECT service_id, created_at FROM deployments WHERE id = $1)
+		SELECT d.id, d.server_id FROM deployments d, me
+		WHERE d.service_id = me.service_id AND d.id <> $1 AND d.created_at < me.created_at
+		  AND d.phase NOT IN ('stopped', 'failed')
+		UNION
+		SELECT $1::uuid, d.server_id FROM deployments d, me
+		WHERE d.id = $1 AND EXISTS (
+		  SELECT 1 FROM deployments n WHERE n.service_id = me.service_id AND n.created_at > me.created_at AND n.phase = 'running')`, deploymentID)
+	if err != nil {
+		return err
+	}
+	type dep struct{ id, server string }
+	deps, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (dep, error) {
+		var d dep
+		return d, r.Scan(&d.id, &d.server)
+	})
+	if err != nil {
+		return err
+	}
+	for _, d := range deps {
+		var pending bool
+		if err := s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE deployment_id = $1 AND kind = 'stop' AND status IN ('queued','sent'))`, d.id).Scan(&pending); err != nil {
+			return err
+		}
+		if pending {
+			continue
+		}
+		if _, err := jobs.Enqueue(ctx, s.DB, d.server, jobs.KindStop, d.id); err != nil {
+			return err
+		}
+		s.Log.Info("retiring superseded deployment", "deployment", d.id, "running", deploymentID)
 	}
 	return nil
 }

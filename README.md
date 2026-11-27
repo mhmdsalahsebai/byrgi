@@ -5,6 +5,8 @@ Self-hosted platform to deploy, manage and expose AI infrastructure on your own 
 - register servers, deploy Docker apps, deploy Hugging Face models with vLLM.
 - LiteLLM gateway with per-project API keys, rate limits, usage tracking and model management
   (list / stop / redeploy / delete, license, checksums, model cache cleanup).
+- Docker Agent (cagent) agents and Docker MCP Gateway, with a catalog UI, a per-project tool allowlist and
+  every tool call in the audit log.
 
 ## Architecture
 
@@ -27,7 +29,8 @@ Dashboard (Next.js, web/) ──▶ Go API (cmd/server) ──▶ PostgreSQL (st
 | `internal/secrets` | AES-256-GCM with the master key, bound to environment + name |
 | `internal/gateway` | LiteLLM client, reconciler (models + key model lists + service deletes), spend-log usage sync |
 | `internal/hf` | Hugging Face metadata, license gate, VRAM estimate, resumable checksum-verified downloads |
-| `internal/agent/drivers` | Replaceable drivers: `app`, `model.vllm` (next: cagent, MCP Gateway) |
+| `internal/agent/drivers` | Replaceable drivers: `app`, `model.vllm`, `mcp.gateway`, `agent.cagent` |
+| `internal/mcp` | Docker MCP catalog client (cached), allowlist checks against catalog entries |
 | `deploy/` | `compose.yaml` for the control plane, `install.sh` node installer |
 
 Behaviour worth knowing:
@@ -59,21 +62,80 @@ LiteLLM runs next to the API (`deploy/compose.yaml`) and is the only public way 
   minute, deduplicated by request id. Successful requests and rejected/failed ones (auth, rate limit, upstream) are
   counted separately. Views: by day, model and key (`/usage`, `byrgi usage`).
 
+## Agents and tools
+
+- **MCP gateway** (`mcp.gateway`, `docker/mcp-gateway:v0.44.3`): one per project environment. Its spec *is* the
+  environment's tool allowlist: catalog servers, optionally limited to some tools, with their secrets mapped to project
+  secrets and their settings. The gateway runs each allowed server as its own short-lived container and serves only the
+  allowed tools on `http://<name>:8811/mcp` inside the project network, behind a generated bearer token
+  (`MCP_<NAME>_TOKEN`). Secrets and settings are copied into the container before it starts (never written to the
+  node's disk) and each secret reaches only the server that declares it. Changing the allowlist deploys a new release
+  (blue/green, like every other service).
+- The gateway needs the node's **Docker socket**, which makes it root-equivalent on that node. Its image and arguments
+  are fixed by Byrgi; users only pick catalog servers. Image signatures are verified (`--verify-signatures`).
+- **Catalog**: Byrgi reads `https://desktop.docker.com/mcp/catalog/v3/catalog.json` (the catalog the pinned gateway
+  uses), caches it for 6 h and validates every allowlist entry against it (unknown tools, missing secrets or required
+  settings are rejected). Only container servers (`type: server`, ~235 of ~315) are supported; remote and OAuth servers
+  are not yet. `BYRGI_MCP_CATALOG_URL` overrides the URL, `off` disables the catalog.
+- **Agents** (`agent.cagent`, `docker/docker-agent:1.161.0`, formerly cagent): instruction + a model service + optionally
+  the environment's MCP gateway (and an optional narrower tool list). Byrgi renders the agent config, so model and gateway
+  credentials come from project secrets through env vars. The agent serves Docker Agent's HTTP API on `:8080` (`/api`,
+  optionally on a public domain) behind a generated token (`AGENT_<NAME>_TOKEN`); the agent id is the service name.
+  Sessions live in a per-agent volume. `tool_approval: auto` (default) lets allowlisted tools run without asking; `client`
+  makes API clients approve each call.
+- **Audit**: the node agent follows each gateway's call log and records every tool call (`mcp.tool_call`: project,
+  server, tool, duration, whether a result came back) in the audit log. Calls made while the node agent is down are not
+  recovered. Allowlist changes are audited too (`mcp.server.allow|update|remove`).
+- Deleting a model or gateway that an agent uses is refused; models and gateways must run on the same server as their
+  agents (project networks are per node).
+
+```bash
+byrgi deploy mcp --project demo --server gpu-1                  # prints the gateway token once
+byrgi mcp catalog github                                        # browse; byrgi mcp show github-official
+byrgi secrets demo set GITHUB_TOKEN -                           # paste a PAT, Ctrl-D
+byrgi mcp demo allow github-official --tool list_issues --tool issue_read \
+  --secret github.personal_access_token=GITHUB_TOKEN
+byrgi deploy agent --project demo --server gpu-1 --name triage --model llm --mcp mcp \
+  --instruction "You triage issues in acme/api." --domain triage.example.com   # prints the agent token once
+SESSION=$(curl -s -X POST https://triage.example.com/api/sessions -H "Authorization: Bearer $AGENT_TOKEN" \
+  -H "Content-Type: application/json" -d '{}' | jq -r .id)
+curl -N -X POST https://triage.example.com/api/sessions/$SESSION/agent/triage -H "Authorization: Bearer $AGENT_TOKEN" \
+  -H "Content-Type: application/json" -d '{"messages":[{"role":"user","content":"Summarize open bugs"}]}'
+byrgi tool-calls --project demo
+```
+
 ## Run the control plane
 
 ```bash
-cp deploy/.env.example deploy/.env   # fill in the values
-docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
+scripts/start.sh          # first run: creates deploy/.env with random credentials, builds, starts, waits until healthy
+scripts/start.sh status   # containers
+scripts/start.sh logs     # follow logs
+scripts/start.sh down     # stop (data stays in Docker volumes)
 ```
 
+`scripts/setup-env.sh` (run by `start.sh`) writes `deploy/.env`, which git ignores (mode 600). It fills only empty or
+`change-me` values, so re-running it never changes existing credentials:
+
+| Key | Used for |
+|---|---|
+| `BYRGI_DASHBOARD_PASSWORD` | dashboard login (http://localhost:3000) |
+| `BYRGI_ADMIN_TOKEN` | CLI and REST API (`Authorization: Bearer`) |
+| `BYRGI_MASTER_KEY`, `LITELLM_SALT_KEY` | encrypt stored secrets; **never change them after the first start** |
+| `POSTGRES_PASSWORD`, `LITELLM_MASTER_KEY` | internal |
+
+Read a value with `grep ^BYRGI_DASHBOARD_PASSWORD= deploy/.env`. To start over with new credentials, delete all data
+first (`docker compose -f deploy/compose.yaml --env-file deploy/.env down -v`), then `rm deploy/.env`: Postgres keeps
+the password it was created with.
+
 API on :8080, dashboard on :3000, gateway on :4000, agent endpoint on :8443 (`BYRGI_AGENT_PUBLIC_URL` must be reachable
-from nodes). On a fresh volume Postgres creates the `litellm` database from `deploy/initdb/`; on older installs the server
-creates it at startup.
+from nodes; set it and `BYRGI_AGENT_HOSTS` in `deploy/.env` before adding remote nodes). On a fresh volume Postgres
+creates the `litellm` database from `deploy/initdb/`; on older installs the server creates it at startup.
 
 ## Add a node and deploy
 
 ```bash
-byrgi login --api http://localhost:8080 --token $BYRGI_ADMIN_TOKEN
+scripts/go.sh go build -o bin/ ./cmd/...   # builds bin/byrgi (no local Go needed)
+bin/byrgi login --api http://localhost:8080 --token "$(grep ^BYRGI_ADMIN_TOKEN= deploy/.env | cut -d= -f2-)"
 byrgi projects create demo
 byrgi servers add gpu-1            # prints the install command to run as root on the node
 byrgi deploy model --project demo --server gpu-1 --name llm --repo Qwen/Qwen2.5-7B-Instruct --domain llm.example.com
@@ -114,4 +176,20 @@ limit changes, revoke (401), usage sync, the delete guard and reaping. Not verif
 - `byrgi.yaml` (Compose with `x-byrgi`) parsing; deploys use CLI flags / JSON API for now.
 - Dashboard login is a single shared password (users, OIDC and RBAC come later).
 - Per-model token prices (so budgets and spend mean something) and max request/token size limits per key.
-- Next: cagent agents, MCP Gateway with a catalog UI and per-project tool allowlist.
+- Agents with a real model: agents were tested against a fake OpenAI-compatible model (see below), not vLLM. A real model's
+  tool-calling quality (vLLM needs `--enable-auto-tool-choice --tool-call-parser ...` via `--vllm-arg`) is untested.
+- GitHub MCP server with a real token: the allow flow, secret mapping and gateway restart with a dummy
+  token were run, a real GitHub task was not.
+- Agents call their model directly over the project network, so their requests skip LiteLLM (no usage or limits);
+  routing agents through the gateway with a project key comes later.
+- Remote/OAuth MCP servers, MCP servers that keep state (`--long-lived`), and per-agent tool allowlists enforced by the
+  gateway (an agent's `tools` list is applied by Docker Agent, the gateway enforces the project allowlist).
+
+Agents and tools were run end to end on Fedora with the real control plane, a real node agent, `docker/mcp-gateway:v0.44.3`,
+`docker/docker-agent:1.161.0` and a fake OpenAI-compatible model: gateway deploy, catalog validation (missing secret,
+unknown tool, missing project secret), allowing DuckDuckGo, an agent request whose tool call went agent → model → gateway
+→ MCP container and back, the call in the audit log, narrowing the allowlist (the running agent reconnected and only saw
+the allowed tool), node agent restart (no lost or duplicate audit rows), delete guards, one gateway per environment,
+teardown (containers, volumes and key secrets removed), and the dashboard catalog → allow form → gateway page.
+It also fixed a release race: a release sent while the previous one was still starting left the old one running; now
+every older live deployment is stopped once a newer one runs.

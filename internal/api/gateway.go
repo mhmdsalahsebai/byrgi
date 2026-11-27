@@ -457,27 +457,9 @@ func (a *API) deleteService(w http.ResponseWriter, r *http.Request) error {
 	if deleted != nil {
 		return errf(409, "service is already being deleted")
 	}
-	if kind == "model" {
-		var users []string
-		rows, err := a.DB.Query(ctx, `
-			SELECT s.name FROM services s
-			JOIN LATERAL (SELECT spec FROM releases WHERE service_id = s.id ORDER BY version DESC LIMIT 1) rel ON true
-			WHERE s.environment_id = $1 AND s.kind = 'app' AND s.deleted_at IS NULL AND rel.spec->'models' ? $2`, envID, name)
-		if err != nil {
+	if kind == "model" || kind == "mcp" {
+		if err := a.refuseIfUsed(ctx, envID, kind, name); err != nil {
 			return err
-		}
-		for rows.Next() {
-			var n string
-			if err := rows.Scan(&n); err != nil {
-				rows.Close()
-				return err
-			}
-			users = append(users, n)
-		}
-		rows.Close()
-		if len(users) > 0 {
-			return &httpError{Status: 409, Message: "model is used by app(s) " + strings.Join(users, ", ") + "; remove it from their models first",
-				Details: map[string]any{"code": "model_in_use", "apps": users}}
 		}
 	}
 
@@ -516,6 +498,36 @@ func (a *API) deleteService(w http.ResponseWriter, r *http.Request) error {
 	a.audit(ctx, "service.delete", name, map[string]any{"service_id": id, "deployments": len(deps)})
 	writeJSON(w, 202, map[string]any{"deleting": true, "stopping": len(deps)})
 	return nil
+}
+
+// refuseIfUsed blocks deleting a model (used by apps or agents) or an MCP
+// gateway (used by agents) that something in the environment still uses.
+func (a *API) refuseIfUsed(ctx context.Context, envID, kind, name string) error {
+	q := `
+		SELECT s.name FROM services s
+		JOIN LATERAL (SELECT spec FROM releases WHERE service_id = s.id ORDER BY version DESC LIMIT 1) rel ON true
+		WHERE s.environment_id = $1 AND s.deleted_at IS NULL AND (
+		  (s.kind = 'app' AND rel.spec->'models' ? $2) OR (s.kind = 'agent' AND rel.spec->>'model' = $2))`
+	if kind == "mcp" {
+		q = `
+		SELECT s.name FROM services s
+		JOIN LATERAL (SELECT spec FROM releases WHERE service_id = s.id ORDER BY version DESC LIMIT 1) rel ON true
+		WHERE s.environment_id = $1 AND s.deleted_at IS NULL AND s.kind = 'agent' AND rel.spec->>'mcp' = $2`
+	}
+	rows, err := a.DB.Query(ctx, q, envID, name)
+	if err != nil {
+		return err
+	}
+	users, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if len(users) == 0 {
+		return nil
+	}
+	what := map[string]string{"model": "model", "mcp": "MCP gateway"}[kind]
+	return &httpError{Status: 409, Message: what + " is used by " + strings.Join(users, ", ") + "; point them elsewhere or delete them first",
+		Details: map[string]any{"code": kind + "_in_use", "services": users}}
 }
 
 // ---------- model cache ----------

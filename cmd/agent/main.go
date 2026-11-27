@@ -67,6 +67,8 @@ func main() {
 			Drivers: []drivers.Driver{
 				&drivers.App{Docker: dock},
 				&drivers.VLLM{Docker: dock, CacheDir: cache, HFEndpoint: *hfEndpoint},
+				&drivers.MCPGateway{Docker: dock},
+				&drivers.Cagent{Docker: dock},
 			},
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

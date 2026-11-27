@@ -123,15 +123,81 @@ func (s *Service) buildCommand(ctx context.Context, job *jobs.Job) (*agentv1.Con
 			ExtraArgs: v.ExtraArgs,
 		}}
 
+	case "mcp.gateway":
+		var g spec.MCPGateway
+		if err := jsonUnmarshal(d.Spec, &g); err != nil {
+			return nil, err
+		}
+		token, err := s.secret(ctx, d.EnvID, g.APIKeySecret)
+		if err != nil {
+			return nil, err
+		}
+		gw := &agentv1.McpGatewaySpec{Image: g.Image, AuthToken: token, BlockNetwork: g.BlockNetwork, Secrets: map[string]string{}}
+		for _, srv := range g.Servers {
+			gw.Servers = append(gw.Servers, &agentv1.McpServer{Name: srv.Name, Tools: srv.Tools, Config: srv.Config})
+			for catalogName, secretName := range srv.Secrets {
+				v, err := s.secret(ctx, d.EnvID, secretName)
+				if err != nil {
+					return nil, fmt.Errorf("MCP server %s: %w", srv.Name, err)
+				}
+				gw.Secrets[catalogName] = v
+			}
+		}
+		cmd.Spec = &agentv1.DeployCommand_McpGateway{McpGateway: gw}
+
+	case "agent.cagent":
+		var ag spec.Agent
+		if err := jsonUnmarshal(d.Spec, &ag); err != nil {
+			return nil, err
+		}
+		token, err := s.secret(ctx, d.EnvID, ag.APIKeySecret)
+		if err != nil {
+			return nil, err
+		}
+		model, err := s.modelSpec(ctx, d.EnvID, ag.Model)
+		if err != nil {
+			return nil, err
+		}
+		modelKey, err := s.secret(ctx, d.EnvID, model.APIKeySecret)
+		if err != nil {
+			return nil, err
+		}
+		wiring := spec.AgentWiring{ModelBaseURL: fmt.Sprintf("http://%s:%d/v1", ag.Model, ModelPort), ModelName: model.ServedModelName}
+		env := map[string]string{spec.AgentModelKeyEnv: modelKey}
+		if ag.MCP != "" {
+			var raw []byte
+			err := s.DB.QueryRow(ctx, `
+				SELECT r.spec FROM services s JOIN releases r ON r.service_id = s.id
+				WHERE s.environment_id = $1 AND s.name = $2 AND s.kind = 'mcp'
+				ORDER BY r.version DESC LIMIT 1`, d.EnvID, ag.MCP).Scan(&raw)
+			if err != nil {
+				return nil, fmt.Errorf("MCP gateway %q not found in this environment", ag.MCP)
+			}
+			var g spec.MCPGateway
+			if err := jsonUnmarshal(raw, &g); err != nil {
+				return nil, err
+			}
+			if env[spec.AgentMCPTokenEnv], err = s.secret(ctx, d.EnvID, g.APIKeySecret); err != nil {
+				return nil, err
+			}
+			wiring.MCPURL = fmt.Sprintf("http://%s:%d/mcp", ag.MCP, spec.MCPGatewayPort)
+		}
+		config, err := ag.RenderConfig(wiring)
+		if err != nil {
+			return nil, err
+		}
+		cmd.Spec = &agentv1.DeployCommand_Cagent{Cagent: &agentv1.CagentSpec{
+			Image: ag.Image, Config: string(config), Env: env, AuthToken: token, Domain: ag.Domain,
+		}}
+
 	default:
 		return nil, fmt.Errorf("unsupported driver %q", d.Driver)
 	}
 	return &agentv1.ControlMessage{Msg: &agentv1.ControlMessage_Deploy{Deploy: cmd}}, nil
 }
 
-// injectModel adds <NAME>_BASE_URL, <NAME>_API_KEY and <NAME>_MODEL for a
-// model service in the same environment (reached over the project network).
-func (s *Service) injectModel(ctx context.Context, envID, name string, env map[string]string) error {
+// modelSpec loads the latest spec of a model service in the environment.
+func (s *Service) modelSpec(ctx context.Context, envID, name string) (*spec.VLLM, error) {
 	var raw []byte
 	err := s.DB.QueryRow(ctx, `
 		SELECT r.spec FROM services s
@@ -139,10 +205,20 @@ func (s *Service) injectModel(ctx context.Context, envID, name string, env map[s
 		WHERE s.environment_id = $1 AND s.name = $2 AND s.kind = 'model'
 		ORDER BY r.version DESC LIMIT 1`, envID, name).Scan(&raw)
 	if err != nil {
-		return fmt.Errorf("model service %q not found in this environment", name)
+		return nil, fmt.Errorf("model service %q not found in this environment", name)
 	}
 	var v spec.VLLM
 	if err := jsonUnmarshal(raw, &v); err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// injectModel adds <NAME>_BASE_URL, <NAME>_API_KEY and <NAME>_MODEL for a
+// model service in the same environment (reached over the project network).
+func (s *Service) injectModel(ctx context.Context, envID, name string, env map[string]string) error {
+	v, err := s.modelSpec(ctx, envID, name)
+	if err != nil {
 		return err
 	}
 	key, err := s.secret(ctx, envID, v.APIKeySecret)

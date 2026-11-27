@@ -309,7 +309,8 @@ func ProjectModels(ctx context.Context, db *pgxpool.Pool, projectSlug string) ([
 	return names, hashStrings(names...), rows.Err()
 }
 
-// reapDeleted removes services marked deleted once nothing runs on the node.
+// reapDeleted removes services marked deleted once nothing runs on the node,
+// together with their generated key secret.
 func (r *Reconciler) reapDeleted(ctx context.Context) error {
 	rows, err := r.DB.Query(ctx, `
 		SELECT s.id, s.environment_id, s.kind,
@@ -345,7 +346,7 @@ func (r *Reconciler) reapDeleted(ctx context.Context) error {
 			tx.Rollback(ctx) //nolint:errcheck
 			return err
 		}
-		if s.kind == "model" && s.keySecret != "" {
+		if s.kind != "app" && s.keySecret != "" { // generated key of a model, MCP gateway or agent
 			if _, err := tx.Exec(ctx, `DELETE FROM secrets WHERE environment_id = $1 AND name = $2`, s.envID, s.keySecret); err != nil {
 				tx.Rollback(ctx) //nolint:errcheck
 				return err

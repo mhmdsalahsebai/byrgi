@@ -1,8 +1,12 @@
 package api
 
 import (
+	"context"
 	"net/http"
+	"strconv"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"byrgi/internal/spec"
 )
@@ -136,11 +140,20 @@ func (a *API) putSecret(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (a *API) setSecret(r *http.Request, envID, name, value string) error {
+	return a.setSecretIn(r.Context(), a.DB, envID, name, value)
+}
+
+type execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// setSecretIn writes a secret through db (the pool or a transaction).
+func (a *API) setSecretIn(ctx context.Context, db execer, envID, name, value string) error {
 	ct, err := a.Box.Seal([]byte(value), []byte(envID+"/"+name))
 	if err != nil {
 		return err
 	}
-	_, err = a.DB.Exec(r.Context(), `
+	_, err = db.Exec(ctx, `
 		INSERT INTO secrets (environment_id, name, ciphertext) VALUES ($1, $2, $3)
 		ON CONFLICT (environment_id, name) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, updated_at = now()`,
 		envID, name, ct)
@@ -165,7 +178,17 @@ func (a *API) deleteSecret(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (a *API) listAudit(w http.ResponseWriter, r *http.Request) error {
-	rows, err := a.DB.Query(r.Context(), `SELECT id, actor, action, target, details, created_at FROM audit_log ORDER BY id DESC LIMIT 200`)
+	q := r.URL.Query()
+	limit := 200
+	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 && n <= 1000 {
+		limit = n
+	}
+	// project matches tool calls (details.project) and admin actions on the project's resources.
+	rows, err := a.DB.Query(r.Context(), `
+		SELECT id, actor, action, target, details, created_at FROM audit_log
+		WHERE ($1 = '' OR action = $1 OR ($1 LIKE '%.' AND action LIKE $1 || '%'))
+		  AND ($2 = '' OR details->>'project' = $2 OR target = $2 OR target LIKE $2 || '/%')
+		ORDER BY id DESC LIMIT $3`, q.Get("action"), q.Get("project"), limit)
 	if err != nil {
 		return err
 	}

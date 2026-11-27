@@ -1,6 +1,7 @@
 package drivers
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -29,6 +30,7 @@ const (
 	LabelProject    = "byrgi.project"
 	LabelEnv        = "byrgi.env"
 	LabelGPUs       = "byrgi.gpus"
+	LabelDriver     = "byrgi.driver"
 	TraefikName     = "byrgi-traefik"
 )
 
@@ -154,9 +156,18 @@ func (d *Docker) RemoveDeployment(ctx context.Context, deploymentID string) erro
 	return nil
 }
 
+// File is written into a container before it starts. Configs and secret
+// files travel this way so they never touch the node's disk.
+type File struct {
+	Path string // absolute path inside the container
+	Mode int64
+	UID  int // owner inside the container
+	Data []byte
+}
+
 // Run creates and starts a container, replacing a stale one with the same
 // name (left over from an interrupted attempt of the same deployment).
-func (d *Docker) Run(ctx context.Context, name string, cfg *container.Config, host *container.HostConfig, netName, alias string) (string, error) {
+func (d *Docker) Run(ctx context.Context, name string, cfg *container.Config, host *container.HostConfig, netName, alias string, files ...File) (string, error) {
 	if old, err := d.C.ContainerInspect(ctx, name); err == nil {
 		if old.State != nil && old.State.Running {
 			return old.ID, nil // idempotent: already started by a previous attempt
@@ -170,6 +181,12 @@ func (d *Docker) Run(ctx context.Context, name string, cfg *container.Config, ho
 	if err != nil {
 		return "", fail(agentv1.FailureReason_FAILURE_REASON_INVALID_SPEC, "create container: %v", err)
 	}
+	if len(files) > 0 {
+		if err := d.copyFiles(ctx, created.ID, files); err != nil {
+			d.C.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true}) //nolint:errcheck
+			return "", fmt.Errorf("copy files into container: %w", err)
+		}
+	}
 	if err := d.C.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
 		d.C.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true}) //nolint:errcheck
 		if strings.Contains(err.Error(), "could not select device driver") {
@@ -178,6 +195,37 @@ func (d *Docker) Run(ctx context.Context, name string, cfg *container.Config, ho
 		return "", fail(agentv1.FailureReason_FAILURE_REASON_CONTAINER_EXITED, "start container: %v", err)
 	}
 	return created.ID, nil
+}
+
+func (d *Docker) copyFiles(ctx context.Context, id string, files []File) error {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	dirs := map[string]bool{}
+	for _, f := range files {
+		// Parent directories, so paths that do not exist in the image work.
+		parts := strings.Split(strings.Trim(f.Path, "/"), "/")
+		for i := 1; i < len(parts); i++ {
+			dir := strings.Join(parts[:i], "/") + "/"
+			if !dirs[dir] {
+				dirs[dir] = true
+				if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: dir, Mode: 0o755, ModTime: time.Now()}); err != nil {
+					return err
+				}
+			}
+		}
+		hdr := &tar.Header{Typeflag: tar.TypeReg, Name: strings.TrimPrefix(f.Path, "/"), Mode: f.Mode, Size: int64(len(f.Data)),
+			Uid: f.UID, Gid: f.UID, ModTime: time.Now()}
+		if err := tw.WriteHeader(hdr); err != nil {
+			return err
+		}
+		if _, err := tw.Write(f.Data); err != nil {
+			return err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	return d.C.CopyToContainer(ctx, id, "/", &buf, container.CopyToContainerOptions{})
 }
 
 // State returns whether the container is running, plus its IP on netName.

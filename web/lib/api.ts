@@ -64,7 +64,7 @@ export type Service = {
   project: string;
   environment: string;
   name: string;
-  kind: "app" | "model";
+  kind: "app" | "model" | "mcp" | "agent";
   driver: string;
   server_id: string;
   server_name: string;
@@ -133,6 +133,40 @@ export type ManagedModel = {
   requests_30d: number;
   tokens_30d: number;
 };
+
+export type McpServerEntry = { name: string; tools?: string[]; secrets?: Record<string, string>; config?: Record<string, string> };
+export type McpSpec = { image: string; servers: McpServerEntry[]; block_network?: boolean; api_key_secret: string };
+export type AgentSpec = {
+  image: string; description?: string; instruction: string; model: string; mcp?: string; tools?: string[];
+  max_iterations: number; tool_approval: "auto" | "client"; domain?: string; api_key_secret: string;
+};
+
+export type CatalogServer = {
+  name: string;
+  title: string;
+  description: string;
+  type: string;
+  image?: string;
+  icon?: string;
+  category?: string;
+  tags?: string[];
+  license?: string;
+  owner?: string;
+  upstream?: string;
+  readme?: string;
+  tools?: string[];
+  tool_count: number;
+  dynamic_tools?: boolean;
+  secrets: { name: string; env: string; description?: string; example?: string }[];
+  settings: { name: string; description?: string; required: boolean }[];
+  allow_hosts?: string[];
+  supported: boolean;
+  unsupported_reason?: string;
+};
+export type Catalog = { servers: CatalogServer[]; categories: Record<string, number> };
+
+export type AuditEntry = { id: number; actor: string; action: string; target: string; details: Record<string, unknown>; created_at: string };
+export type Secret = { name: string; updated_at: string };
 
 export function num(n: number | string | undefined): string {
   const v = Number(n ?? 0);

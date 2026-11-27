@@ -30,7 +30,7 @@ const (
 // mTLS; the client certificate's CommonName is the server ID issued at join.
 type AgentServiceClient interface {
 	// Connect is a long-lived bidirectional stream. The agent sends Hello first,
-	// then heartbeats and deployment status updates. The control plane pushes
+	// then heartbeats, deployment status updates and MCP tool calls. The control plane pushes
 	// commands (deploy, stop, purge_cache) down the same stream.
 	Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[AgentMessage, ControlMessage], error)
 }
@@ -64,7 +64,7 @@ type AgentService_ConnectClient = grpc.BidiStreamingClient[AgentMessage, Control
 // mTLS; the client certificate's CommonName is the server ID issued at join.
 type AgentServiceServer interface {
 	// Connect is a long-lived bidirectional stream. The agent sends Hello first,
-	// then heartbeats and deployment status updates. The control plane pushes
+	// then heartbeats, deployment status updates and MCP tool calls. The control plane pushes
 	// commands (deploy, stop, purge_cache) down the same stream.
 	Connect(grpc.BidiStreamingServer[AgentMessage, ControlMessage]) error
 	mustEmbedUnimplementedAgentServiceServer()

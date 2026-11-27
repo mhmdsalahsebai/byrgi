@@ -22,6 +22,7 @@ import (
 
 	"byrgi/internal/gateway"
 	"byrgi/internal/hf"
+	"byrgi/internal/mcp"
 	"byrgi/internal/pki"
 	"byrgi/internal/secrets"
 )
@@ -47,6 +48,8 @@ type API struct {
 	// Gateway is nil when no LiteLLM gateway is configured.
 	Gateway    *gateway.Client
 	Reconciler *gateway.Reconciler
+	// Catalog is Docker's MCP catalog (servers the MCP gateway can run).
+	Catalog *mcp.Catalog
 }
 
 // Handler returns the admin REST API (served on the API port).
@@ -87,6 +90,11 @@ func (a *API) Handler() http.Handler {
 	h("POST /api/v1/services/{id}/stop", a.stopService)
 	h("DELETE /api/v1/services/{id}", a.deleteService)
 	h("GET /api/v1/deployments/{id}", a.getDeployment)
+
+	h("GET /api/v1/mcp/catalog", a.listCatalog)
+	h("GET /api/v1/mcp/catalog/{name}", a.getCatalogServer)
+	h("PUT /api/v1/services/{id}/mcp/servers/{name}", a.putMCPServer)
+	h("DELETE /api/v1/services/{id}/mcp/servers/{name}", a.deleteMCPServer)
 
 	h("GET /api/v1/audit", a.listAudit)
 	return withLogging(a.Log, mux)

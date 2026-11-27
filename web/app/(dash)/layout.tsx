@@ -7,6 +7,7 @@ export default function DashLayout({ children }: { children: React.ReactNode }) 
         <Link href="/" className="brand">Byrgi</Link>
         <Link href="/services">Services</Link>
         <Link href="/models">Models</Link>
+        <Link href="/mcp">Tools</Link>
         <Link href="/usage">Usage</Link>
         <Link href="/servers">Servers</Link>
         <Link href="/projects">Projects</Link>

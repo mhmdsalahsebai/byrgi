@@ -2,6 +2,15 @@ import Link from "next/link";
 import type { Service } from "@/lib/api";
 import { Badge } from "@/components/ui";
 
+export function kindLabel(s: Service): string {
+  switch (s.kind) {
+    case "model": return `model · ${String(s.spec.hf_repo ?? "")}`;
+    case "mcp": return `MCP gateway · ${((s.spec.servers as unknown[]) ?? []).length} server(s)`;
+    case "agent": return `agent · model ${String(s.spec.model ?? "")}${s.spec.mcp ? ` + tools (${String(s.spec.mcp)})` : ""}`;
+    default: return `app · ${String(s.spec.image ?? "")}`;
+  }
+}
+
 export default function ServicesTable({ services }: { services: Service[] }) {
   if (services.length === 0)
     return (
@@ -20,7 +29,7 @@ export default function ServicesTable({ services }: { services: Service[] }) {
             <tr key={s.id}>
               <td><Link href={`/services/${s.id}`}>{s.name}</Link></td>
               <td>{s.project}/{s.environment}</td>
-              <td>{s.kind === "model" ? `model · ${String(s.spec.hf_repo ?? "")}` : `app · ${String(s.spec.image ?? "")}`}</td>
+              <td>{kindLabel(s)}</td>
               <td>{s.server_name}</td>
               <td><Badge status={s.status} /></td>
               <td>{s.endpoint ? <code>{s.endpoint}</code> : <span className="muted">internal</span>}</td>

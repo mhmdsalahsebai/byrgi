@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
-import { addServer, createApiKey, createProject, deploy, setSecret, type FormState } from "@/app/(dash)/actions";
+import { addServer, allowMcpServer, createApiKey, createProject, deploy, setSecret, type FormState } from "@/app/(dash)/actions";
+import type { CatalogServer } from "@/lib/api";
 
 const empty: FormState = {};
 
@@ -64,17 +65,31 @@ export function SecretForm({ project }: { project: string }) {
 
 type Opt = { value: string; label: string };
 
-export function DeployForm({ kind, projects, servers }: { kind: "app" | "model"; projects: Opt[]; servers: Opt[] }) {
+export type DeployKind = "app" | "model" | "mcp" | "agent";
+
+const keyText: Record<string, { title: string; body: string }> = {
+  model: { title: "Model deployment started", body: "This is the model's API key. It is shown only once; it is also stored encrypted as the project secret below and injected into apps and agents that use this model." },
+  agent: { title: "Agent deployment started", body: "This is the agent's API token (Authorization: Bearer). It is shown only once; it is also stored encrypted as the project secret below." },
+  mcp: { title: "MCP gateway deployment started", body: "This is the gateway's token. Agents in this environment get it automatically; it is stored encrypted as the project secret below. Next, allow MCP servers from the catalog." },
+};
+
+export function DeployForm({ kind, projects, servers, models = [], gateways = [] }: {
+  kind: DeployKind; projects: Opt[]; servers: Opt[]; models?: Opt[]; gateways?: Opt[];
+}) {
   const [state, action, pending] = useActionState(deploy, empty);
   const v = state.values ?? {};
 
   if (state.result?.api_key) {
+    const t = keyText[state.result.kind] ?? keyText.model;
     return (
       <div className="card stack">
-        <h2>Model deployment started</h2>
-        <p>This is the model&apos;s API key. It is shown only once; it is also stored encrypted as the project secret <code>{state.result.api_key_secret}</code> and injected into apps that use this model.</p>
+        <h2>{t.title}</h2>
+        <p>{t.body} Secret: <code>{state.result.api_key_secret}</code></p>
         <pre>{state.result.api_key}</pre>
-        <div><Link className="button" href={`/services/${state.result.service_id}`}>Follow the deployment</Link></div>
+        <div className="row">
+          <Link className="button" href={`/services/${state.result.service_id}`}>Follow the deployment</Link>
+          {state.result.kind === "mcp" && <Link className="button secondary" href="/mcp">Browse the MCP catalog</Link>}
+        </div>
       </div>
     );
   }
@@ -90,12 +105,64 @@ export function DeployForm({ kind, projects, servers }: { kind: "app" | "model";
           <select name="server_id" defaultValue={v.server_id} required>{servers.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</select>
         </label>
         <label>Service name
-          <input name="name" defaultValue={v.name} placeholder={kind === "model" ? "llm" : "chat"} pattern="[a-z0-9][a-z0-9\-]{0,38}" required />
+          <input name="name" defaultValue={v.name ?? (kind === "mcp" ? "mcp" : undefined)}
+            placeholder={{ model: "llm", app: "chat", mcp: "mcp", agent: "assistant" }[kind]} pattern="[a-z0-9][a-z0-9\-]{0,38}" required />
         </label>
-        <label>Public domain <span className="hint">{kind === "model" ? "the gateway reaches the model here; point its DNS at the server" : "optional; point its DNS at the server"}</span>
-          <input name="domain" defaultValue={v.domain} placeholder={kind === "model" ? "llm.example.com" : "chat.example.com"} />
-        </label>
+        {kind !== "mcp" && (
+          <label>Public domain <span className="hint">{kind === "model" ? "the gateway reaches the model here; point its DNS at the server" : "optional; point its DNS at the server"}</span>
+            <input name="domain" defaultValue={v.domain} placeholder={{ model: "llm.example.com", app: "chat.example.com", agent: "agent.example.com", mcp: "" }[kind]} />
+          </label>
+        )}
       </div>
+
+      {kind === "mcp" && (
+        <>
+          <p className="hint">
+            One gateway per project environment. It runs the MCP servers you allow from the catalog, each in its own container, and
+            exposes only the allowed tools to agents in this environment. It needs the Docker socket on the server.
+          </p>
+          <label className="check"><input type="checkbox" name="block_network" defaultChecked={v.block_network === "on"} /> Restrict MCP servers to the hosts their catalog entry allows</label>
+        </>
+      )}
+
+      {kind === "agent" && (
+        <>
+          <div className="grid2">
+            <label>Model <span className="hint">a model service in the same project and server</span>
+              {models.length > 0 ? (
+                <select name="model" defaultValue={v.model} required>{models.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</select>
+              ) : (
+                <input name="model" defaultValue={v.model} placeholder="llm" pattern="[a-z0-9][a-z0-9\-]{0,38}" required />
+              )}
+            </label>
+            <label>Tools <span className="hint">the environment&apos;s MCP gateway; empty = no tools</span>
+              <select name="mcp" defaultValue={v.mcp ?? gateways[0]?.value ?? ""}>
+                <option value="">No tools</option>
+                {gateways.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
+              </select>
+            </label>
+            <label>Tool approval
+              <select name="tool_approval" defaultValue={v.tool_approval ?? "auto"}>
+                <option value="auto">Automatic: allowlisted tools run without asking</option>
+                <option value="client">API clients approve each call</option>
+              </select>
+            </label>
+            <label>Max iterations <span className="hint">tool-calling rounds per request</span>
+              <input name="max_iterations" type="number" min={1} max={500} defaultValue={v.max_iterations} placeholder="30" />
+            </label>
+          </div>
+          <label>Description <span className="hint">optional</span>
+            <input name="description" defaultValue={v.description} placeholder="Triages new GitHub issues" maxLength={1000} />
+          </label>
+          <label>Instruction <span className="hint">the agent&apos;s system prompt</span>
+            <textarea name="instruction" defaultValue={v.instruction} required style={{ minHeight: 120 }}
+              placeholder={"You triage GitHub issues in acme/api. Label each new issue and summarize it."} />
+          </label>
+          <label>Limit to tools <span className="hint">optional; one tool name per line, from the gateway&apos;s allowed tools</span>
+            <textarea name="tools" defaultValue={v.tools} placeholder={"list_issues\nissue_read"} style={{ minHeight: 50 }} />
+          </label>
+        </>
+      )}
 
       {kind === "model" ? (
         <>
@@ -124,7 +191,7 @@ export function DeployForm({ kind, projects, servers }: { kind: "app" | "model";
           </label>
           <label className="check"><input type="checkbox" name="license_ack" /> I have reviewed and accept this model&apos;s license</label>
         </>
-      ) : (
+      ) : kind !== "app" ? null : (
         <>
           <div className="grid2">
             <label>Image
@@ -206,6 +273,70 @@ export function ApiKeyForm({ project, disabled }: { project: string; disabled?: 
         </div>
       )}
       <div><button type="submit" disabled={pending}>{pending ? "Creating…" : "Create key"}</button></div>
+    </form>
+  );
+}
+
+export function AllowMcpForm({ gateway, server, secrets, current }: {
+  gateway: string;
+  server: CatalogServer;
+  secrets: string[];
+  current?: { tools?: string[]; secrets?: Record<string, string>; config?: Record<string, string> };
+}) {
+  const [state, action, pending] = useActionState(allowMcpServer, empty);
+  const tools = server.tools ?? [];
+  const chosen = new Set(current?.tools ?? []);
+  const all = !current || chosen.size === 0;
+  return (
+    <form action={action} className="card stack">
+      <h2>{current ? "Change what this project may use" : "Allow in this project"}</h2>
+      <input type="hidden" name="gateway" value={gateway} />
+      <input type="hidden" name="server" value={server.name} />
+
+      {server.secrets.length > 0 && (
+        <div className="stack">
+          <b>Secrets</b>
+          <p className="hint">Map each secret to a project secret. The value goes only to this server&apos;s container. Missing one? Set it on the project page first.</p>
+          {server.secrets.map((s) => (
+            <label key={s.name}>{s.name} <span className="hint">{s.env}{s.description ? ` · ${s.description}` : ""}</span>
+              <select name={`secret:${s.name}`} defaultValue={current?.secrets?.[s.name] ?? ""} required>
+                <option value="">Choose a project secret</option>
+                {secrets.map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
+      )}
+
+      {server.settings.length > 0 && (
+        <div className="stack">
+          <b>Settings</b>
+          <div className="grid2">
+            {server.settings.map((s) => (
+              <label key={s.name}>{s.name}{s.required && " *"} <span className="hint">{s.description}</span>
+                <input name={`set:${s.name}`} defaultValue={current?.config?.[s.name]} required={s.required} />
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="stack">
+        <b>Tools</b>
+        <label className="check"><input type="checkbox" name="all_tools" defaultChecked={all} /> All tools{server.dynamic_tools ? " (including ones discovered at runtime)" : ""}</label>
+        {tools.length > 0 && (
+          <>
+            <p className="hint">Or untick “All tools” and pick the ones agents may call. Anything else is rejected by the gateway.</p>
+            <div className="grid2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 4 }}>
+              {tools.map((t) => (
+                <label key={t} className="check"><input type="checkbox" name="tool" value={t} defaultChecked={chosen.has(t)} /> <code>{t}</code></label>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+      {state.error && <div className="notice bad" style={{ whiteSpace: "pre-wrap" }}>{state.error}</div>}
+      <div><button type="submit" disabled={pending}>{pending ? "Saving…" : current ? "Save and redeploy the gateway" : "Allow and redeploy the gateway"}</button></div>
     </form>
   );
 }

@@ -38,6 +38,7 @@ services:
       BYRGI_GATEWAY_URL: http://litellm:4000
       BYRGI_GATEWAY_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY}
       BYRGI_GATEWAY_PUBLIC_URL: ${BYRGI_GATEWAY_PUBLIC_URL:-http://localhost:4000}
+      BYRGI_MCP_CATALOG_URL: ${BYRGI_MCP_CATALOG_URL:-}   # "off" disables the MCP catalog
       BYRGI_LITELLM_DATABASE_URL: postgres://byrgi:${POSTGRES_PASSWORD}@postgres:5432/litellm?sslmode=disable
     volumes:
       - serverdata:/data

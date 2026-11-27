@@ -87,6 +87,12 @@ func main() {
 		err = deleteCmd(args)
 	case "cache":
 		err = cacheCmd(args)
+	case "mcp":
+		err = mcpCmd(args)
+	case "tool-calls":
+		err = toolCallsCmd(args)
+	case "audit":
+		err = auditCmd(args)
 	default:
 		usage()
 	}
@@ -119,6 +125,17 @@ func usage() {
   usage [--project P --days N]         requests and tokens by model, key and day
   models                               model services with license, size and gateway state
   cache SERVER [purge OWNER/MODEL COMMIT]  list or delete cached model weights
+
+  deploy mcp   --project P --server S [--name mcp --block-network]   the environment's MCP gateway
+  deploy agent --project P --server S --name N --model M --instruction TEXT|--instruction-file F
+               [--mcp GATEWAY --tool T --max-iterations N --tool-approval auto|client --domain D]
+  mcp catalog [QUERY] [--all]          browse the MCP catalog (--all includes unsupported servers)
+  mcp show SERVER                      tools, secrets and settings of a catalog server
+  mcp PROJECT [--env E]                the project's tool allowlist
+  mcp PROJECT allow SERVER [--tool T --secret catalog.secret=PROJECT_SECRET --set KEY=VALUE]
+  mcp PROJECT remove SERVER
+  tool-calls [--project P --limit N]   MCP tool calls from the audit log
+  audit [--project P --action A]       audit log
 `)
 	os.Exit(2)
 }
@@ -364,8 +381,8 @@ func findService(project, name string) (*svc, error) {
 }
 
 func deploy(args []string) error {
-	if len(args) < 1 || (args[0] != "app" && args[0] != "model") {
-		return errors.New("usage: byrgi deploy app|model [flags]")
+	if len(args) < 1 || (args[0] != "app" && args[0] != "model" && args[0] != "mcp" && args[0] != "agent") {
+		return errors.New("usage: byrgi deploy app|model|mcp|agent [flags]")
 	}
 	kind := args[0]
 	fs := flag.NewFlagSet("deploy "+kind, flag.ExitOnError)
@@ -392,8 +409,23 @@ func deploy(args []string) error {
 	hfToken := fs.String("hf-token-secret", "", "project secret holding a Hugging Face token (gated models)")
 	var extra multi
 	fs.Var(&extra, "vllm-arg", "extra vLLM argument (repeatable)")
+	// mcp gateway
+	blockNet := fs.Bool("block-network", false, "MCP servers may only reach the hosts their catalog entry allows")
+	// agent
+	agentModel := fs.String("agent-model", "", "model service the agent uses (same environment)")
+	mcpGW := fs.String("mcp", "", "MCP gateway service the agent uses for tools")
+	instruction := fs.String("instruction", "", "agent instruction (system prompt)")
+	instructionFile := fs.String("instruction-file", "", "read the instruction from a file")
+	description := fs.String("description", "", "agent description")
+	maxIter := fs.Int("max-iterations", 0, "max tool-calling iterations per request (default 30)")
+	approval := fs.String("tool-approval", "", `"auto" (default: allowlisted tools run without asking) or "client"`)
+	var tools multi
+	fs.Var(&tools, "tool", "limit the agent to this gateway tool (repeatable)")
 	fs.Parse(args[1:]) //nolint:errcheck
 
+	if kind == "mcp" && *name == "" {
+		*name = "mcp"
+	}
 	if *project == "" || *name == "" {
 		return errors.New("--project and --name are required")
 	}
@@ -413,6 +445,21 @@ func deploy(args []string) error {
 			sec[k] = v
 		}
 		body["app"] = map[string]any{"image": *img, "port": *port, "domain": *domain, "env": env, "secrets": sec, "models": models, "command": cmdArgs}
+	} else if kind == "mcp" {
+		body["mcp"] = map[string]any{"image": *img, "block_network": *blockNet}
+	} else if kind == "agent" {
+		if *instructionFile != "" {
+			raw, err := os.ReadFile(*instructionFile)
+			if err != nil {
+				return err
+			}
+			*instruction = string(raw)
+		}
+		if *agentModel == "" && len(models) > 0 {
+			*agentModel = models[0]
+		}
+		body["agent"] = map[string]any{"image": *img, "model": *agentModel, "mcp": *mcpGW, "instruction": *instruction,
+			"description": *description, "tools": tools, "max_iterations": *maxIter, "tool_approval": *approval, "domain": *domain}
 	} else {
 		body["vllm"] = map[string]any{"hf_repo": *repo, "revision": *revision, "gpu_count": *gpus, "domain": *domain,
 			"max_model_len": *maxLen, "gpu_memory_utilization": *util, "license_ack": *accept,
@@ -424,6 +471,9 @@ func deploy(args []string) error {
 		return err
 	}
 	var out map[string]any
+	if existing != nil && kind == "mcp" {
+		return fmt.Errorf("MCP gateway %s already exists; change its servers with `byrgi mcp %s allow|remove`", *name, *project)
+	}
 	if existing != nil {
 		err = call("POST", "/api/v1/services/"+existing.ID+"/releases", body, &out)
 		if err == nil {

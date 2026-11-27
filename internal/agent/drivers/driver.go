@@ -1,5 +1,5 @@
 // Package drivers turns deploy commands into running containers. Each
-// workload kind (app, vLLM model, later cagent/MCP/sandbox) is a Driver, so
+// workload kind (app, vLLM model, MCP gateway, cagent agent; later sandbox) is a Driver, so
 // an integration can be replaced without touching the agent or control plane.
 package drivers
 
@@ -58,6 +58,10 @@ func For(cmd *agentv1.DeployCommand, all ...Driver) (Driver, error) {
 		key = "app"
 	case *agentv1.DeployCommand_Vllm:
 		key = "model.vllm"
+	case *agentv1.DeployCommand_McpGateway:
+		key = "mcp.gateway"
+	case *agentv1.DeployCommand_Cagent:
+		key = "agent.cagent"
 	default:
 		return nil, fail(agentv1.FailureReason_FAILURE_REASON_INVALID_SPEC, "command has no spec")
 	}

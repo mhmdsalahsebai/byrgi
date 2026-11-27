@@ -85,6 +85,19 @@ export async function deploy(_: FormState, formData: FormData): Promise<FormStat
       license_ack: formData.get("license_ack") === "on",
       extra_args: lines(formData.get("extra_args")),
     };
+  } else if (kind === "mcp") {
+    body.mcp = { block_network: formData.get("block_network") === "on" };
+  } else if (kind === "agent") {
+    body.agent = {
+      model: String(formData.get("model") ?? "").trim(),
+      mcp: String(formData.get("mcp") ?? "").trim(),
+      instruction: String(formData.get("instruction") ?? ""),
+      description: String(formData.get("description") ?? "").trim(),
+      tools: lines(formData.get("tools")),
+      max_iterations: num("max_iterations"),
+      tool_approval: String(formData.get("tool_approval") ?? "auto"),
+      domain: String(formData.get("domain") ?? "").trim(),
+    };
   } else {
     body.app = {
       image: String(formData.get("image") ?? "").trim(),
@@ -106,8 +119,8 @@ export async function deploy(_: FormState, formData: FormData): Promise<FormStat
     return { ...fail(e), values };
   }
   if (out.api_key) {
-    // Show the generated model key once, on the result screen.
-    return { result: { service_id: out.service_id, api_key: out.api_key, api_key_secret: out.api_key_secret ?? "" } };
+    // Show the generated key once, on the result screen.
+    return { result: { kind: String(kind), service_id: out.service_id, api_key: out.api_key, api_key_secret: out.api_key_secret ?? "" } };
   }
   redirect(`/services/${out.service_id}`);
 }
@@ -168,4 +181,36 @@ export async function purgeCache(formData: FormData) {
     body: { repo: String(formData.get("repo")), commit: String(formData.get("commit")) },
   });
   revalidatePath("/servers");
+}
+
+// ---------- MCP tool allowlist ----------
+
+export async function allowMcpServer(_: FormState, formData: FormData): Promise<FormState> {
+  const gateway = String(formData.get("gateway"));
+  const server = String(formData.get("server"));
+  const all = formData.get("all_tools") === "on";
+  const secrets: Record<string, string> = {};
+  const config: Record<string, string> = {};
+  formData.forEach((v, k) => {
+    if (typeof v !== "string" || !v.trim()) return;
+    if (k.startsWith("secret:")) secrets[k.slice(7)] = v.trim();
+    if (k.startsWith("set:")) config[k.slice(4)] = v.trim();
+  });
+  try {
+    await api(`/api/v1/services/${encodeURIComponent(gateway)}/mcp/servers/${encodeURIComponent(server)}`, {
+      method: "PUT",
+      body: { tools: all ? [] : formData.getAll("tool").map(String), secrets, config },
+    });
+  } catch (e) {
+    return fail(e);
+  }
+  revalidatePath("/mcp");
+  redirect(`/services/${gateway}`);
+}
+
+export async function removeMcpServer(formData: FormData) {
+  const gateway = String(formData.get("gateway"));
+  await api(`/api/v1/services/${encodeURIComponent(gateway)}/mcp/servers/${encodeURIComponent(String(formData.get("server")))}`, { method: "DELETE" });
+  revalidatePath(`/services/${gateway}`);
+  revalidatePath("/mcp");
 }

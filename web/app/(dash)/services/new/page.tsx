@@ -1,29 +1,39 @@
 import Link from "next/link";
-import { api, gib, type Project, type Server } from "@/lib/api";
-import { DeployForm } from "@/components/Forms";
+import { api, gib, type Project, type Server, type Service } from "@/lib/api";
+import { DeployForm, type DeployKind } from "@/components/Forms";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewService({ searchParams }: { searchParams: Promise<{ kind?: string }> }) {
-  const kind = (await searchParams).kind === "app" ? "app" : "model";
-  const [projects, servers] = await Promise.all([api<Project[]>("/api/v1/projects"), api<Server[]>("/api/v1/servers")]);
+const KINDS: { kind: DeployKind; label: string; about: string }[] = [
+  { kind: "model", label: "Model (vLLM)", about: "Serve a Hugging Face model with vLLM behind an OpenAI-compatible API. Weights are cached on the server and checksum-verified." },
+  { kind: "app", label: "App (container)", about: "Run an existing container image, optionally on a public domain with HTTPS." },
+  { kind: "agent", label: "Agent (cagent)", about: "Run a Docker Agent (cagent) with an HTTP API, wired to one of your models and the project's allowed MCP tools." },
+  { kind: "mcp", label: "MCP gateway", about: "The project's tool gateway: runs the MCP servers you allow from the catalog and exposes only their allowed tools to agents." },
+];
+
+export default async function NewService({ searchParams }: { searchParams: Promise<{ kind?: string; project?: string }> }) {
+  const sp = await searchParams;
+  const k = KINDS.find((x) => x.kind === sp.kind) ?? KINDS[0];
+  const kind = k.kind;
+  const [projects, servers, services] = await Promise.all([
+    api<Project[]>("/api/v1/projects"), api<Server[]>("/api/v1/servers"), api<Service[]>("/api/v1/services"),
+  ]);
   const usable = servers.filter((s) => s.status !== "pending");
+  const live = services.filter((s) => s.status !== "deleting");
+  const opt = (s: Service) => ({ value: s.name, label: `${s.name} · ${s.project}/${s.environment} on ${s.server_name}` });
 
   return (
     <>
       <div className="header">
         <div>
           <h1>Deploy</h1>
-          <p className="muted">
-            {kind === "model"
-              ? "Serve a Hugging Face model with vLLM behind an OpenAI-compatible API. Weights are cached on the server and checksum-verified."
-              : "Run an existing container image, optionally on a public domain with HTTPS."}
-          </p>
+          <p className="muted">{k.about}</p>
         </div>
       </div>
       <div className="tabs">
-        <Link href="/services/new?kind=model" className={kind === "model" ? "active" : ""}>Model (vLLM)</Link>
-        <Link href="/services/new?kind=app" className={kind === "app" ? "active" : ""}>App (container)</Link>
+        {KINDS.map((x) => (
+          <Link key={x.kind} href={`/services/new?kind=${x.kind}`} className={kind === x.kind ? "active" : ""}>{x.label}</Link>
+        ))}
       </div>
       {projects.length === 0 || usable.length === 0 ? (
         <div className="card">
@@ -35,7 +45,9 @@ export default async function NewService({ searchParams }: { searchParams: Promi
         <DeployForm
           key={kind}
           kind={kind}
-          projects={projects.map((p) => ({ value: p.slug, label: p.name }))}
+          projects={[...projects].sort((a, b) => (a.slug === sp.project ? -1 : b.slug === sp.project ? 1 : 0)).map((p) => ({ value: p.slug, label: p.name }))}
+          models={live.filter((s) => s.kind === "model").map(opt)}
+          gateways={live.filter((s) => s.kind === "mcp").map(opt)}
           servers={usable.map((s) => {
             const gpus = s.capabilities.gpus ?? [];
             const desc = gpus.length ? `${gpus.length}× ${gpus[0].name} (${gib(gpus[0].memory_total_bytes)})` : "no GPU";
