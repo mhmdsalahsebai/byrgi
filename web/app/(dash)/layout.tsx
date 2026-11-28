@@ -1,10 +1,13 @@
 import { Plus } from "lucide-react";
+import { cookies } from "next/headers";
+import { Suspense } from "react";
 import { Brand } from "@/components/Brand";
 import { MobileNav } from "@/components/shell/MobileNav";
-import { SidebarNav, type NavGroup } from "@/components/shell/SidebarNav";
+import { SidebarNav, type NavGroup, type NavProject } from "@/components/shell/SidebarNav";
 import { ThemeToggle } from "@/components/shell/ThemeToggle";
 import { UserMenu } from "@/components/shell/UserMenu";
 import { ButtonLink, Notice } from "@/components/ui";
+import { api, type Project } from "@/lib/api";
 import { requireSession } from "@/lib/authz";
 import { roleCan } from "@/lib/permissions";
 
@@ -12,32 +15,39 @@ export default async function DashLayout({ children }: { children: React.ReactNo
   const session = await requireSession();
   const { user } = session;
   const role = user.role ?? "viewer";
+  const [projects, jar] = await Promise.all([api<Project[]>("/api/v1/projects"), cookies()]);
+  const lastProject = jar.get("byrgi_project")?.value;
+  const navProjects: NavProject[] = projects.map((p) => ({ slug: p.slug, name: p.name, environments: p.environments }));
+  // Project pages (services, models, keys, ...) come from the project switcher;
+  // these are workspace-wide.
   const groups: NavGroup[] = [
     { title: "Workspace", items: [
-      { href: "/", label: "Overview" }, { href: "/projects", label: "Projects" },
-      { href: "/services", label: "Services" }, { href: "/models", label: "Models" },
+      { href: "/", label: "Overview", icon: "overview" },
+      { href: "/projects", label: "All projects", icon: "projects", exact: true },
+      { href: "/servers", label: "Servers", icon: "servers" },
+      { href: "/usage", label: "Usage", icon: "usage" },
     ] },
-    { title: "AI", items: [
-      { href: "/playground", label: "Playground" }, { href: "/mcp", label: "Tools" }, { href: "/usage", label: "Usage" },
-    ] },
-    { title: "Infrastructure", items: [{ href: "/servers", label: "Servers" }] },
     { title: "Account", items: [
-      { href: "/account", label: "Settings" },
-      ...(roleCan(role, { user: ["list"] }) ? [{ href: "/users", label: "Users" }] : []),
+      { href: "/account", label: "Settings", icon: "account" },
+      ...(roleCan(role, { user: ["list"] }) ? [{ href: "/users", label: "Users", icon: "users" as const }] : []),
     ] },
   ];
+  const nav = {
+    groups, projects: navProjects, lastProject,
+    canChat: roleCan(role, { playground: ["chat"] }), canCreate: roleCan(role, { project: ["create"] }),
+  };
   const impersonating = !!(session.session as { impersonatedBy?: string | null }).impersonatedBy;
 
   return (
     <div className="min-h-screen lg:pl-64">
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col border-r border-border bg-surface lg:flex">
         <div className="flex h-16 items-center px-5"><Brand /></div>
-        <div className="flex-1 overflow-y-auto px-3 py-4"><SidebarNav groups={groups} /></div>
+        <div className="flex-1 overflow-y-auto px-3 py-4"><Suspense><SidebarNav {...nav} /></Suspense></div>
         <div className="p-4"><ThemeToggle /></div>
       </aside>
 
       <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-surface/90 px-4 backdrop-blur sm:px-6">
-        <MobileNav groups={groups} footer={<ThemeToggle />} />
+        <Suspense><MobileNav nav={nav} footer={<ThemeToggle />} /></Suspense>
         <div className="lg:hidden"><Brand /></div>
         <div className="flex-1" />
         {roleCan(role, { service: ["deploy"] }) && (

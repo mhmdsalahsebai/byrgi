@@ -1,6 +1,7 @@
 package drivers
 
 import (
+	"errors"
 	"archive/tar"
 	"bytes"
 	"context"
@@ -38,6 +39,9 @@ const (
 type Docker struct {
 	C           *client.Client
 	TLSResolver string // Traefik cert resolver; empty = default certificate
+	// GatewayContainer is the control plane's LiteLLM container when it runs on
+	// this Docker host; it is attached to every project network like Traefik.
+	GatewayContainer string
 }
 
 func NewDocker(tlsResolver string) (*Docker, error) {
@@ -104,7 +108,39 @@ func (d *Docker) EnsureNetwork(ctx context.Context, project, env string) (string
 		!errdefs.IsNotFound(err) && !strings.Contains(err.Error(), "already exists") && !errdefs.IsForbidden(err) {
 		return "", fmt.Errorf("attach traefik: %w", err)
 	}
+	if d.GatewayContainer != "" {
+		if err := d.attach(ctx, name, d.GatewayContainer); err != nil {
+			return "", fmt.Errorf("attach gateway: %w", err)
+		}
+	}
 	return name, nil
+}
+
+func (d *Docker) attach(ctx context.Context, netName, ctr string) error {
+	err := d.C.NetworkConnect(ctx, netName, ctr, &network.EndpointSettings{})
+	if err != nil && (strings.Contains(err.Error(), "already exists") || errdefs.IsForbidden(err)) {
+		return nil
+	}
+	return err
+}
+
+// AttachGateway connects GatewayContainer to every Byrgi project network. It
+// runs with each heartbeat because recreating the container drops its networks.
+func (d *Docker) AttachGateway(ctx context.Context) error {
+	if d.GatewayContainer == "" {
+		return nil
+	}
+	nets, err := d.C.NetworkList(ctx, network.ListOptions{Filters: filters.NewArgs(filters.Arg("label", LabelManaged+"=true"))})
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, n := range nets {
+		if err := d.attach(ctx, n.Name, d.GatewayContainer); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Pull pulls ref, falling back to a local copy if the registry is unreachable.

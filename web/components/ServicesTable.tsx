@@ -11,7 +11,9 @@ export function kindLabel(s: Service): string {
   }
 }
 
-export default function ServicesTable({ services, title = "Services" }: { services: Service[]; title?: string }) {
+export default function ServicesTable({ services, title = "Services", deployHref = "/services/new", showProject = true }: {
+  services: Service[]; title?: string; deployHref?: string; showProject?: boolean;
+}) {
   return (
     <Card title={title} flush>
       <Table>
@@ -21,7 +23,7 @@ export default function ServicesTable({ services, title = "Services" }: { servic
         <tbody>
           {services.map((s) => (
             <Tr key={s.id}>
-              <Td><Link href={`/services/${s.id}`} className="font-medium">{s.name}</Link><Sub>{s.project}/{s.environment}</Sub></Td>
+              <Td><Link href={`/services/${s.id}`} className="font-medium">{s.name}</Link>{showProject && <Sub>{s.project}/{s.environment}</Sub>}</Td>
               <Td muted>{kindLabel(s)}</Td>
               <Td>{s.server_name}</Td>
               <Td><Badge status={s.status} /></Td>
@@ -29,7 +31,7 @@ export default function ServicesTable({ services, title = "Services" }: { servic
             </Tr>
           ))}
           {services.length === 0 && (
-            <EmptyRow cols={5}>No services yet. <Link href="/services/new">Deploy your first model or app.</Link></EmptyRow>
+            <EmptyRow cols={5}>No services yet. <Link href={deployHref}>Deploy your first model or app.</Link></EmptyRow>
           )}
         </tbody>
       </Table>

@@ -405,6 +405,7 @@ func deploy(args []string) error {
 	gpus := fs.Int("gpus", 1, "number of GPUs (tensor parallel)")
 	maxLen := fs.Int("max-model-len", 0, "max context length")
 	util := fs.Float64("gpu-memory-utilization", 0, "fraction of GPU memory vLLM may use")
+	cpu := fs.Bool("cpu", false, "run the model on CPU (no GPU needed; slow, for tiny models)")
 	accept := fs.Bool("accept-license", false, "acknowledge the model license")
 	hfToken := fs.String("hf-token-secret", "", "project secret holding a Hugging Face token (gated models)")
 	var extra multi
@@ -461,7 +462,10 @@ func deploy(args []string) error {
 		body["agent"] = map[string]any{"image": *img, "model": *agentModel, "mcp": *mcpGW, "instruction": *instruction,
 			"description": *description, "tools": tools, "max_iterations": *maxIter, "tool_approval": *approval, "domain": *domain}
 	} else {
-		body["vllm"] = map[string]any{"hf_repo": *repo, "revision": *revision, "gpu_count": *gpus, "domain": *domain,
+		if *cpu {
+			*gpus = 0
+		}
+		body["vllm"] = map[string]any{"hf_repo": *repo, "revision": *revision, "gpu_count": *gpus, "cpu": *cpu, "domain": *domain,
 			"max_model_len": *maxLen, "gpu_memory_utilization": *util, "license_ack": *accept,
 			"hf_token_secret": *hfToken, "extra_args": extra}
 	}

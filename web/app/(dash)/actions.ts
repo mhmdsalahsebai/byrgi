@@ -40,24 +40,69 @@ export async function createProject(_: FormState, formData: FormData): Promise<F
   } catch (e) {
     return fail(e);
   }
-  revalidatePath("/projects");
+  revalidatePath("/", "layout"); // the project switcher lists it
   return {};
 }
+
+const projectPath = (slug: string) => `/projects/${encodeURIComponent(slug)}`;
+const envQ = (env: string) => `?env=${encodeURIComponent(env || "production")}`;
 
 export async function setSecret(_: FormState, formData: FormData): Promise<FormState> {
   const denied = await guard({ project: ["secrets"] });
   if (denied) return denied;
   const slug = String(formData.get("project"));
+  const env = String(formData.get("env") ?? "");
   try {
-    await api(`/api/v1/projects/${encodeURIComponent(slug)}/secrets/${encodeURIComponent(String(formData.get("name")))}`, {
+    await api(`/api/v1/projects/${encodeURIComponent(slug)}/secrets/${encodeURIComponent(String(formData.get("name")))}${envQ(env)}`, {
       method: "PUT",
       body: { value: String(formData.get("value") ?? "") },
     });
   } catch (e) {
     return fail(e);
   }
-  revalidatePath(`/projects/${slug}`);
+  revalidatePath(projectPath(slug), "layout");
   return {};
+}
+
+export async function deleteSecret(formData: FormData) {
+  await requirePermission({ project: ["secrets"] });
+  const slug = String(formData.get("project"));
+  await api(`/api/v1/projects/${encodeURIComponent(slug)}/secrets/${encodeURIComponent(String(formData.get("name")))}${envQ(String(formData.get("env") ?? ""))}`,
+    { method: "DELETE" });
+  revalidatePath(projectPath(slug), "layout");
+}
+
+// ---------- environments ----------
+
+export async function createEnvironment(_: FormState, formData: FormData): Promise<FormState> {
+  const denied = await guard({ project: ["create"] });
+  if (denied) return denied;
+  const slug = String(formData.get("project"));
+  const name = String(formData.get("name") ?? "").trim();
+  let out: { secrets_copied: number };
+  try {
+    out = await api(`/api/v1/projects/${encodeURIComponent(slug)}/environments`, {
+      method: "POST",
+      body: { name, copy_secrets_from: String(formData.get("copy_secrets_from") ?? "") || undefined },
+    });
+  } catch (e) {
+    return fail(e);
+  }
+  revalidatePath("/", "layout");
+  return { result: { name, secrets_copied: String(out.secrets_copied) } };
+}
+
+export async function deleteEnvironment(_: FormState, formData: FormData): Promise<FormState> {
+  const denied = await guard({ project: ["create"] });
+  if (denied) return denied;
+  const slug = String(formData.get("project"));
+  try {
+    await api(`/api/v1/projects/${encodeURIComponent(slug)}/environments/${encodeURIComponent(String(formData.get("env")))}`, { method: "DELETE" });
+  } catch (e) {
+    return fail(e);
+  }
+  revalidatePath("/", "layout");
+  redirect(`${projectPath(slug)}/settings`);
 }
 
 // Every action checks the caller's role first; hidden buttons are not the check.
@@ -88,8 +133,11 @@ export async function deploy(_: FormState, formData: FormData): Promise<FormStat
   if (denied) return denied;
   const kind = formData.get("kind");
   const num = (k: string) => Number(formData.get(k) || 0);
+  // The project field is "<slug>/<environment>".
+  const [project, environment] = String(formData.get("project") ?? "").split("/");
   const body: Record<string, unknown> = {
-    project: formData.get("project"),
+    project,
+    environment: environment || undefined,
     name: String(formData.get("name") ?? "").trim(),
     server_id: formData.get("server_id"),
     force: formData.get("force") === "on",
@@ -153,14 +201,12 @@ export async function serviceAction(formData: FormData) {
   const action = String(formData.get("action"));
   if (action === "delete") {
     await api(`/api/v1/services/${encodeURIComponent(id)}`, { method: "DELETE" });
-    revalidatePath("/services");
-    revalidatePath("/models");
+    revalidatePath("/", "layout");
     redirect(String(formData.get("back") || "/services"));
   }
   if (action !== "redeploy" && action !== "stop") return;
   await api(`/api/v1/services/${encodeURIComponent(id)}/${action}`, { method: "POST", body: {} });
-  revalidatePath(`/services/${id}`);
-  revalidatePath("/models");
+  revalidatePath("/", "layout");
 }
 
 const optNum = (v: FormDataEntryValue | null) => Number(String(v ?? "").trim() || 0);
@@ -182,10 +228,12 @@ export async function createApiKey(_: FormState, formData: FormData): Promise<Fo
           max_budget: optNum(formData.get("max_budget")),
           budget_duration: String(formData.get("budget_duration") ?? "").trim(),
           expires_in_days: optNum(formData.get("expires_in_days")),
+          environment: String(formData.get("environment") ?? "") || undefined,
+          models: formData.getAll("model").map(String),
         },
       },
     );
-    revalidatePath(`/projects/${slug}`);
+    revalidatePath(projectPath(slug), "layout");
     return { result: { key: out.key, base_url: out.base_url, models: out.models.join(", ") } };
   } catch (e) {
     const values: Record<string, string> = {};
@@ -198,7 +246,7 @@ export async function revokeApiKey(formData: FormData) {
   await requirePermission({ project: ["keys"] });
   const slug = String(formData.get("project"));
   await api(`/api/v1/projects/${encodeURIComponent(slug)}/api-keys/${encodeURIComponent(String(formData.get("id")))}`, { method: "DELETE" });
-  revalidatePath(`/projects/${slug}`);
+  revalidatePath(projectPath(slug), "layout");
 }
 
 export async function purgeCache(formData: FormData) {

@@ -65,6 +65,9 @@ func (a *API) Handler() http.Handler {
 	h("GET /api/v1/projects/{slug}/secrets", a.listSecrets)
 	h("PUT /api/v1/projects/{slug}/secrets/{name}", a.putSecret)
 	h("DELETE /api/v1/projects/{slug}/secrets/{name}", a.deleteSecret)
+	h("GET /api/v1/projects/{slug}/environments", a.listEnvironments)
+	h("POST /api/v1/projects/{slug}/environments", a.createEnvironment)
+	h("DELETE /api/v1/projects/{slug}/environments/{env}", a.deleteEnvironment)
 
 	h("GET /api/v1/servers", a.listServers)
 	h("GET /api/v1/servers/{id}", a.getServer)

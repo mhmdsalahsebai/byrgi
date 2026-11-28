@@ -1,16 +1,18 @@
 import Link from "next/link";
 import { api, ApiError, type Catalog, type McpSpec, type Project, type Service } from "@/lib/api";
-import { Badge, Button, Card, Checkbox, EmptyRow, Field, Input, Notice, PageHeader, Pill, Select, Sub, Table, Td, Th, THead, Tr } from "@/components/ui";
+import { Badge, Button, Card, Checkbox, EmptyRow, Field, Hidden, Input, Notice, PageHeader, Pill, Select, Sub, Table, Td, Th, THead, Tr } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
-type Search = { project?: string; q?: string; category?: string; all?: string };
+type Search = { project?: string; env?: string; q?: string; category?: string; all?: string };
 
 export default async function McpCatalog({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
   const [projects, services] = await Promise.all([api<Project[]>("/api/v1/projects"), api<Service[]>("/api/v1/services")]);
   const project = sp.project ?? projects[0]?.slug ?? "";
-  const gateway = services.find((s) => s.kind === "mcp" && s.project === project && s.environment === "production" && s.status !== "deleting");
+  const env = sp.env || "production";
+  const envQ = env === "production" ? "" : `&env=${encodeURIComponent(env)}`;
+  const gateway = services.find((s) => s.kind === "mcp" && s.project === project && s.environment === env && s.status !== "deleting");
   const allowed = new Map(((gateway?.spec as McpSpec | undefined)?.servers ?? []).map((s) => [s.name, s]));
 
   const qs = new URLSearchParams({ q: sp.q ?? "", category: sp.category ?? "" });
@@ -24,7 +26,7 @@ export default async function McpCatalog({ searchParams }: { searchParams: Promi
     catalogError = e.message;
   }
   const categories = Object.keys(catalog?.categories ?? {}).filter(Boolean).sort();
-  const link = (name: string) => `/mcp/${encodeURIComponent(name)}?project=${encodeURIComponent(project)}`;
+  const link = (name: string) => `/mcp/${encodeURIComponent(name)}?project=${encodeURIComponent(project)}${envQ}`;
 
   return (
     <>
@@ -32,9 +34,8 @@ export default async function McpCatalog({ searchParams }: { searchParams: Promi
 
       <Card>
         <form method="get" className="flex flex-wrap items-end gap-3">
-          <Field label="Project" className="w-48">
-            <Select name="project" defaultValue={project}>{projects.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}</Select>
-          </Field>
+          <Hidden name="project" value={project} />
+          {env !== "production" && <Hidden name="env" value={env} />}
           <Field label="Search" className="min-w-48 flex-1"><Input name="q" defaultValue={sp.q} placeholder="github, postgres, search…" /></Field>
           <Field label="Category" className="w-48">
             <Select name="category" defaultValue={sp.category ?? ""}>
@@ -48,7 +49,7 @@ export default async function McpCatalog({ searchParams }: { searchParams: Promi
       </Card>
 
       {project && (gateway ? (
-        <Card title={`Allowed in ${project}`}
+        <Card title={`Allowed in ${project} / ${env}`}
           actions={<><Badge status={gateway.status} /><Link href={`/services/${gateway.id}`} className="text-sm">Gateway {gateway.name} on {gateway.server_name}</Link></>}>
           {allowed.size === 0 ? (
             <p className="text-fg-muted">Nothing yet. Pick a server below and allow it.</p>
@@ -64,7 +65,7 @@ export default async function McpCatalog({ searchParams }: { searchParams: Promi
         </Card>
       ) : (
         <Notice>
-          {project} has no MCP gateway yet. <Link href={`/services/new?kind=mcp&project=${encodeURIComponent(project)}`}>Deploy one</Link> to
+          {project} / {env} has no MCP gateway yet. <Link href={`/services/new?kind=mcp&project=${encodeURIComponent(project)}${envQ}`}>Deploy one</Link> to
           allow tools for its agents.
         </Notice>
       ))}

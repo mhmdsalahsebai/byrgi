@@ -1,10 +1,10 @@
 "use client";
 
 import { Menu, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { SidebarNav, type NavGroup } from "./SidebarNav";
+import { useState, type ComponentProps, type ReactNode } from "react";
+import { SidebarNav } from "./SidebarNav";
 
-export function MobileNav({ groups, footer }: { groups: NavGroup[]; footer: ReactNode }) {
+export function MobileNav({ nav, footer }: { nav: Omit<ComponentProps<typeof SidebarNav>, "onNavigate">; footer: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="lg:hidden">
@@ -20,7 +20,7 @@ export function MobileNav({ groups, footer }: { groups: NavGroup[]; footer: Reac
               className="inline-flex size-9 items-center justify-center self-end rounded-md text-fg-muted hover:bg-subtle">
               <X className="size-5" aria-hidden />
             </button>
-            <SidebarNav groups={groups} onNavigate={() => setOpen(false)} />
+            <SidebarNav {...nav} onNavigate={() => setOpen(false)} />
             <div className="mt-auto">{footer}</div>
           </div>
         </div>

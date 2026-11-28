@@ -1,14 +1,17 @@
-import { api, type Server, type Service } from "@/lib/api";
+import Link from "next/link";
+import { api, type Project, type Server, type Service } from "@/lib/api";
 import ServicesTable from "@/components/ServicesTable";
 import AutoRefresh from "@/components/AutoRefresh";
-import { ButtonLink, Card, Inline, PageHeader, Stat, Stats } from "@/components/ui";
+import { ButtonLink, Card, EmptyRow, Inline, PageHeader, Stat, Stats, Table, Td, Th, THead, Tr } from "@/components/ui";
 import { requireSession } from "@/lib/authz";
 
 export const dynamic = "force-dynamic";
 
 export default async function Overview() {
   const { user } = await requireSession();
-  const [services, servers] = await Promise.all([api<Service[]>("/api/v1/services"), api<Server[]>("/api/v1/servers")]);
+  const [services, servers, projects] = await Promise.all([
+    api<Service[]>("/api/v1/services"), api<Server[]>("/api/v1/servers"), api<Project[]>("/api/v1/projects"),
+  ]);
   const gpus = servers.reduce((n, s) => n + (s.capabilities.gpus?.length ?? 0), 0);
   const busy = services.some((s) => ["queued", "pulling", "downloading", "verifying", "starting"].includes(s.status));
   const running = services.filter((s) => s.status === "running");
@@ -31,7 +34,29 @@ export default async function Overview() {
           </Inline>
         </Card>
       ) : (
-        <ServicesTable services={services} />
+        <>
+          <Card title="Projects" flush actions={<ButtonLink href="/projects" size="sm" variant="secondary">All projects</ButtonLink>}>
+            <Table>
+              <THead><tr><Th>Project</Th><Th>Environments</Th><Th num>Services</Th><Th num>Running</Th><Th num>Models</Th></tr></THead>
+              <tbody>
+                {projects.map((p) => {
+                  const mine = services.filter((s) => s.project === p.slug);
+                  return (
+                    <Tr key={p.id}>
+                      <Td><Link href={`/projects/${encodeURIComponent(p.slug)}`} className="font-medium">{p.name}</Link></Td>
+                      <Td muted>{p.environments.join(", ")}</Td>
+                      <Td num>{mine.length}</Td>
+                      <Td num>{mine.filter((s) => s.status === "running").length}</Td>
+                      <Td num>{mine.filter((s) => s.kind === "model").length}</Td>
+                    </Tr>
+                  );
+                })}
+                {projects.length === 0 && <EmptyRow cols={5}>No projects yet. <Link href="/projects">Create one.</Link></EmptyRow>}
+              </tbody>
+            </Table>
+          </Card>
+          <ServicesTable services={services} title="All services" />
+        </>
       )}
     </>
   );

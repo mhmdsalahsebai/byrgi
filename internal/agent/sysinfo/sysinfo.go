@@ -44,6 +44,13 @@ func Collect(ctx context.Context, d *drivers.Docker, dataDir string) *agentv1.Ca
 		if info, err := d.C.Info(ctx); err == nil {
 			_, c.NvidiaContainerToolkit = info.Runtimes["nvidia"]
 		}
+		if d.GatewayContainer != "" {
+			if err := d.AttachGateway(ctx); err != nil {
+				c.Warnings = append(c.Warnings, "cannot attach gateway container "+d.GatewayContainer+": "+err.Error())
+			} else {
+				c.GatewayContainer = d.GatewayContainer
+			}
+		}
 	}
 	if !c.NvidiaContainerToolkit {
 		if _, err := exec.LookPath("nvidia-ctk"); err == nil {

@@ -8,17 +8,20 @@ import { removeMcpServer } from "../../actions";
 export const dynamic = "force-dynamic";
 
 export default async function McpServerPage({ params, searchParams }: {
-  params: Promise<{ name: string }>; searchParams: Promise<{ project?: string }>;
+  params: Promise<{ name: string }>; searchParams: Promise<{ project?: string; env?: string }>;
 }) {
   const { name } = await params;
-  const project = (await searchParams).project ?? "";
+  const sp = await searchParams;
+  const project = sp.project ?? "";
+  const env = sp.env || "production";
+  const envQ = env === "production" ? "" : `&env=${encodeURIComponent(env)}`;
   const [server, services, secrets, canAllow] = await Promise.all([
     api<CatalogServer>(`/api/v1/mcp/catalog/${encodeURIComponent(name)}`),
     api<Service[]>(`/api/v1/services?project=${encodeURIComponent(project)}`),
-    project ? api<Secret[]>(`/api/v1/projects/${encodeURIComponent(project)}/secrets`) : Promise.resolve([] as Secret[]),
+    project ? api<Secret[]>(`/api/v1/projects/${encodeURIComponent(project)}/secrets?env=${encodeURIComponent(env)}`) : Promise.resolve([] as Secret[]),
     can({ tools: ["allow"] }),
   ]);
-  const gateway = services.find((s) => s.kind === "mcp" && s.environment === "production" && s.status !== "deleting");
+  const gateway = services.find((s) => s.kind === "mcp" && s.environment === env && s.status !== "deleting");
   const current = (gateway?.spec as McpSpec | undefined)?.servers?.find((s) => s.name === name);
 
   return (
@@ -30,7 +33,7 @@ export default async function McpServerPage({ params, searchParams }: {
           {server.title}
         </span>}
         description={server.description}
-        actions={<ButtonLink href={`/mcp?project=${encodeURIComponent(project)}`} variant="secondary">Back to the catalog</ButtonLink>} />
+        actions={<ButtonLink href={`/mcp?project=${encodeURIComponent(project)}${envQ}`} variant="secondary">Back to the catalog</ButtonLink>} />
 
       <Card>
         <DataList items={[
@@ -47,7 +50,7 @@ export default async function McpServerPage({ params, searchParams }: {
       ) : !project ? (
         <Notice>Choose a project on the <Link href="/mcp">catalog page</Link> to allow this server.</Notice>
       ) : !gateway ? (
-        <Notice>{project} has no MCP gateway yet. <Link href={`/services/new?kind=mcp&project=${encodeURIComponent(project)}`}>Deploy one first.</Link></Notice>
+        <Notice>{project} has no MCP gateway yet. <Link href={`/services/new?kind=mcp&project=${encodeURIComponent(project)}${envQ}`}>Deploy one first.</Link></Notice>
       ) : (
         <>
           {current && (

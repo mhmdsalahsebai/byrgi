@@ -435,10 +435,14 @@ func (x *Hello) GetCapabilities() *Capabilities {
 }
 
 type Heartbeat struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Capabilities  *Capabilities          `protobuf:"bytes,1,opt,name=capabilities,proto3" json:"capabilities,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Capabilities *Capabilities          `protobuf:"bytes,1,opt,name=capabilities,proto3" json:"capabilities,omitempty"`
+	// Deployment ids that have a container on the node (any state). The control
+	// plane fails "running" deployments whose container disappeared.
+	Deployments       []string `protobuf:"bytes,2,rep,name=deployments,proto3" json:"deployments,omitempty"`
+	DeploymentsListed bool     `protobuf:"varint,3,opt,name=deployments_listed,json=deploymentsListed,proto3" json:"deployments_listed,omitempty"` // false when Docker could not be listed
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Heartbeat) Reset() {
@@ -478,6 +482,20 @@ func (x *Heartbeat) GetCapabilities() *Capabilities {
 	return nil
 }
 
+func (x *Heartbeat) GetDeployments() []string {
+	if x != nil {
+		return x.Deployments
+	}
+	return nil
+}
+
+func (x *Heartbeat) GetDeploymentsListed() bool {
+	if x != nil {
+		return x.DeploymentsListed
+	}
+	return false
+}
+
 type Capabilities struct {
 	state                  protoimpl.MessageState `protogen:"open.v1"`
 	Hostname               string                 `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
@@ -494,8 +512,12 @@ type Capabilities struct {
 	Gpus                   []*Gpu                 `protobuf:"bytes,12,rep,name=gpus,proto3" json:"gpus,omitempty"`
 	Warnings               []string               `protobuf:"bytes,13,rep,name=warnings,proto3" json:"warnings,omitempty"` // compatibility problems detected on the node
 	ModelCache             []*CachedModel         `protobuf:"bytes,14,rep,name=model_cache,json=modelCache,proto3" json:"model_cache,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// Control-plane gateway container attached to every project network, set
+	// only on a node that shares a Docker host with the control plane. The
+	// gateway then reaches models without a public domain by container name.
+	GatewayContainer string `protobuf:"bytes,15,opt,name=gateway_container,json=gatewayContainer,proto3" json:"gateway_container,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Capabilities) Reset() {
@@ -624,6 +646,13 @@ func (x *Capabilities) GetModelCache() []*CachedModel {
 		return x.ModelCache
 	}
 	return nil
+}
+
+func (x *Capabilities) GetGatewayContainer() string {
+	if x != nil {
+		return x.GatewayContainer
+	}
+	return ""
 }
 
 // One model revision in the node's weight cache (<data-dir>/models).
@@ -1595,6 +1624,7 @@ type VllmSpec struct {
 	MaxModelLen          int32                  `protobuf:"varint,9,opt,name=max_model_len,json=maxModelLen,proto3" json:"max_model_len,omitempty"`
 	GpuMemoryUtilization float64                `protobuf:"fixed64,10,opt,name=gpu_memory_utilization,json=gpuMemoryUtilization,proto3" json:"gpu_memory_utilization,omitempty"`
 	ExtraArgs            []string               `protobuf:"bytes,11,rep,name=extra_args,json=extraArgs,proto3" json:"extra_args,omitempty"`
+	Cpu                  bool                   `protobuf:"varint,12,opt,name=cpu,proto3" json:"cpu,omitempty"` // run on CPU (vLLM CPU image, no GPUs claimed)
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -1704,6 +1734,13 @@ func (x *VllmSpec) GetExtraArgs() []string {
 		return x.ExtraArgs
 	}
 	return nil
+}
+
+func (x *VllmSpec) GetCpu() bool {
+	if x != nil {
+		return x.Cpu
+	}
+	return false
 }
 
 // Docker MCP Gateway for one project environment. It runs every allowed MCP
@@ -1945,9 +1982,11 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\tcompleted\x18\x05 \x01(\bR\tcompleted\"n\n" +
 	"\x05Hello\x12#\n" +
 	"\ragent_version\x18\x01 \x01(\tR\fagentVersion\x12@\n" +
-	"\fcapabilities\x18\x02 \x01(\v2\x1c.byrgi.agent.v1.CapabilitiesR\fcapabilities\"M\n" +
+	"\fcapabilities\x18\x02 \x01(\v2\x1c.byrgi.agent.v1.CapabilitiesR\fcapabilities\"\x9e\x01\n" +
 	"\tHeartbeat\x12@\n" +
-	"\fcapabilities\x18\x01 \x01(\v2\x1c.byrgi.agent.v1.CapabilitiesR\fcapabilities\"\x9b\x04\n" +
+	"\fcapabilities\x18\x01 \x01(\v2\x1c.byrgi.agent.v1.CapabilitiesR\fcapabilities\x12 \n" +
+	"\vdeployments\x18\x02 \x03(\tR\vdeployments\x12-\n" +
+	"\x12deployments_listed\x18\x03 \x01(\bR\x11deploymentsListed\"\xc8\x04\n" +
 	"\fCapabilities\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12\x12\n" +
@@ -1964,7 +2003,8 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x04gpus\x18\f \x03(\v2\x13.byrgi.agent.v1.GpuR\x04gpus\x12\x1a\n" +
 	"\bwarnings\x18\r \x03(\tR\bwarnings\x12<\n" +
 	"\vmodel_cache\x18\x0e \x03(\v2\x1b.byrgi.agent.v1.CachedModelR\n" +
-	"modelCache\"\x82\x01\n" +
+	"modelCache\x12+\n" +
+	"\x11gateway_container\x18\x0f \x01(\tR\x10gatewayContainer\"\x82\x01\n" +
 	"\vCachedModel\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x16\n" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\x12\x14\n" +
@@ -2038,7 +2078,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"9\n" +
 	"\vVolumeMount\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
-	"\x06target\x18\x02 \x01(\tR\x06target\"\xe3\x02\n" +
+	"\x06target\x18\x02 \x01(\tR\x06target\"\xf5\x02\n" +
 	"\bVllmSpec\x12\x17\n" +
 	"\ahf_repo\x18\x01 \x01(\tR\x06hfRepo\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12\x1b\n" +
@@ -2052,7 +2092,8 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x16gpu_memory_utilization\x18\n" +
 	" \x01(\x01R\x14gpuMemoryUtilization\x12\x1d\n" +
 	"\n" +
-	"extra_args\x18\v \x03(\tR\textraArgs\"\xa2\x02\n" +
+	"extra_args\x18\v \x03(\tR\textraArgs\x12\x10\n" +
+	"\x03cpu\x18\f \x01(\bR\x03cpu\"\xa2\x02\n" +
 	"\x0eMcpGatewaySpec\x12\x14\n" +
 	"\x05image\x18\x01 \x01(\tR\x05image\x123\n" +
 	"\aservers\x18\x02 \x03(\v2\x19.byrgi.agent.v1.McpServerR\aservers\x12\x1d\n" +

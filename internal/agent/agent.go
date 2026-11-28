@@ -136,8 +136,9 @@ func (a *Agent) session(ctx context.Context, client agentv1.AgentServiceClient) 
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				a.send(&agentv1.AgentMessage{Msg: &agentv1.AgentMessage_Heartbeat{Heartbeat: &agentv1.Heartbeat{
-					Capabilities: sysinfo.Collect(ctx, a.Docker, a.DataDir)}}})
+				hb := &agentv1.Heartbeat{Capabilities: sysinfo.Collect(ctx, a.Docker, a.DataDir)}
+				hb.Deployments, hb.DeploymentsListed = a.presentDeployments(ctx)
+				a.send(&agentv1.AgentMessage{Msg: &agentv1.AgentMessage_Heartbeat{Heartbeat: hb}})
 				a.reportDeadContainers(ctx)
 			}
 		}
@@ -302,6 +303,24 @@ func (a *Agent) stop(cmd *agentv1.StopCommand) {
 		return
 	}
 	a.status(cmd.JobId, cmd.DeploymentId, agentv1.DeploymentPhase_DEPLOYMENT_PHASE_STOPPED, "stopped", 0, 0, "", true)
+}
+
+// presentDeployments lists the deployments that have a container on the
+// node, in any state (exited ones are reported by reportDeadContainers).
+func (a *Agent) presentDeployments(ctx context.Context) ([]string, bool) {
+	cs, err := a.Docker.C.ContainerList(ctx, containerListDeployments())
+	if err != nil {
+		return nil, false
+	}
+	seen := map[string]bool{}
+	out := []string{}
+	for _, c := range cs {
+		if dep := c.Labels[drivers.LabelDeployment]; dep != "" && !seen[dep] {
+			seen[dep] = true
+			out = append(out, dep)
+		}
+	}
+	return out, true
 }
 
 // reportDeadContainers tells the control plane about Byrgi containers that

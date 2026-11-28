@@ -48,6 +48,7 @@ export type Server = {
 };
 export type CachedModel = { repo: string; commit: string; bytes: string | number; complete: boolean; in_use: boolean };
 export type Project = { id: string; slug: string; name: string; environments: string[] };
+export type Environment = { name: string; services: number; secrets: number; api_keys: number; created_at: string };
 export type Deployment = {
   id: string;
   version: number;
@@ -82,6 +83,10 @@ export type Gateway = { configured: boolean; healthy?: boolean; error?: string; 
 export type ApiKey = {
   id: string;
   project: string;
+  /** "" = every environment of the project. */
+  environment: string;
+  /** Public model names; empty = every model in scope. */
+  models: string[];
   name: string;
   prefix: string;
   rpm_limit: number | null;
@@ -118,6 +123,7 @@ export type ManagedModel = {
   name: string;
   server_id: string;
   server_name: string;
+  server_status: "pending" | "online" | "offline";
   hf_repo: string;
   revision: string;
   status: string;

@@ -98,21 +98,23 @@ func (r *Reconciler) Sync(ctx context.Context) error {
 
 type desiredModel struct {
 	Model
-	ServiceID, Project string
-	Unreachable        string // why the gateway cannot reach it
+	ServiceID, Project, EnvID string
+	Unreachable               string // why the gateway cannot reach it
 }
 
 func (r *Reconciler) desiredModels(ctx context.Context) ([]desiredModel, error) {
 	rows, err := r.DB.Query(ctx, `
-		SELECT s.id, p.slug, e.name, s.name, s.environment_id, rel.spec
+		SELECT s.id, p.slug, e.name, s.name, s.environment_id, rel.spec, d.id,
+		       COALESCE(srv.capabilities->>'gateway_container', '')
 		FROM services s
 		JOIN environments e ON e.id = s.environment_id
 		JOIN projects p ON p.id = e.project_id
 		JOIN LATERAL (
-			SELECT d.release_id FROM deployments d
+			SELECT d.id, d.release_id, d.server_id FROM deployments d
 			WHERE d.service_id = s.id AND d.phase = 'running'
 			ORDER BY d.created_at DESC LIMIT 1) d ON true
 		JOIN releases rel ON rel.id = d.release_id
+		JOIN servers srv ON srv.id = d.server_id
 		WHERE s.kind = 'model' AND s.deleted_at IS NULL`)
 	if err != nil {
 		return nil, err
@@ -120,11 +122,12 @@ func (r *Reconciler) desiredModels(ctx context.Context) ([]desiredModel, error) 
 	type row struct {
 		id, project, env, name, envID string
 		spec                          []byte
+		deployID, gatewayCtr          string
 	}
 	var rs []row
 	for rows.Next() {
 		var x row
-		if err := rows.Scan(&x.id, &x.project, &x.env, &x.name, &x.envID, &x.spec); err != nil {
+		if err := rows.Scan(&x.id, &x.project, &x.env, &x.name, &x.envID, &x.spec, &x.deployID, &x.gatewayCtr); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -143,14 +146,21 @@ func (r *Reconciler) desiredModels(ctx context.Context) ([]desiredModel, error) 
 		}
 		d := desiredModel{ServiceID: x.id, Project: x.project}
 		d.ID = x.id
+		d.EnvID = x.envID
 		d.Name = ModelName(x.project, x.env, x.name)
 		d.Served = v.ServedModelName
-		if v.Domain == "" {
-			d.Unreachable = "the model has no public domain, so the gateway cannot reach it; set a domain and redeploy"
+		switch {
+		case v.Domain != "":
+			d.APIBase = "https://" + v.Domain + "/v1"
+		case x.gatewayCtr != "":
+			// Same Docker host: the gateway sits on the project network.
+			d.APIBase = fmt.Sprintf("http://%s:8000/v1", localContainerName(x.project, x.env, x.name, x.deployID))
+		default:
+			d.Unreachable = "the model has no public domain, so the gateway cannot reach it; set a domain and redeploy, " +
+				"or run the node agent with --gateway-container on the control plane host"
 			out = append(out, d)
 			continue
 		}
-		d.APIBase = "https://" + v.Domain + "/v1"
 		key, err := r.secret(ctx, x.envID, v.APIKeySecret)
 		if err != nil {
 			d.Unreachable = err.Error()
@@ -164,8 +174,11 @@ func (r *Reconciler) desiredModels(ctx context.Context) ([]desiredModel, error) 
 	return out, nil
 }
 
-// syncModels registers/removes models and returns registered names per project.
-func (r *Reconciler) syncModels(ctx context.Context) (map[string][]string, error) {
+// registeredModel is a model the gateway serves, for computing key scopes.
+type registeredModel struct{ Name, EnvID string }
+
+// syncModels registers/removes models and returns registered models per project.
+func (r *Reconciler) syncModels(ctx context.Context) (map[string][]registeredModel, error) {
 	want, err := r.desiredModels(ctx)
 	if err != nil {
 		return nil, err
@@ -179,7 +192,7 @@ func (r *Reconciler) syncModels(ctx context.Context) (map[string][]string, error
 		current[m.ID] = m
 	}
 
-	registered := map[string][]string{}
+	registered := map[string][]registeredModel{}
 	keep := map[string]bool{}
 	for _, d := range want {
 		keep[d.ServiceID] = true
@@ -191,7 +204,7 @@ func (r *Reconciler) syncModels(ctx context.Context) (map[string][]string, error
 			continue
 		}
 		if c, ok := current[d.ServiceID]; ok && c.Hash == d.Hash {
-			registered[d.Project] = append(registered[d.Project], d.Name)
+			registered[d.Project] = append(registered[d.Project], registeredModel{d.Name, d.EnvID})
 			r.setStatus(ctx, d.ServiceID, d.Name, "registered", "")
 			continue
 		} else if ok {
@@ -206,7 +219,7 @@ func (r *Reconciler) syncModels(ctx context.Context) (map[string][]string, error
 			continue
 		}
 		r.Log.Info("gateway: model registered", "model", d.Name, "upstream", d.APIBase)
-		registered[d.Project] = append(registered[d.Project], d.Name)
+		registered[d.Project] = append(registered[d.Project], registeredModel{d.Name, d.EnvID})
 		r.setStatus(ctx, d.ServiceID, d.Name, "registered", "")
 	}
 
@@ -243,19 +256,46 @@ func (r *Reconciler) setStatus(ctx context.Context, serviceID, name, status, msg
 	}
 }
 
-// syncKeys gives every active key exactly its project's registered models.
-func (r *Reconciler) syncKeys(ctx context.Context, registered map[string][]string) error {
+// KeyScope narrows a key to one environment (EnvID, empty = all) and to some
+// public model names (empty = all in scope).
+type KeyScope struct {
+	EnvID  string
+	Models []string
+}
+
+// filter returns the sorted names a key with this scope may call.
+func (sc KeyScope) filter(ms []registeredModel) []string {
+	allowed := map[string]bool{}
+	for _, m := range sc.Models {
+		allowed[m] = true
+	}
+	out := []string{}
+	for _, m := range ms {
+		if (sc.EnvID == "" || m.EnvID == sc.EnvID) && (len(allowed) == 0 || allowed[m.Name]) {
+			out = append(out, m.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// syncKeys gives every active key exactly the registered models in its scope.
+func (r *Reconciler) syncKeys(ctx context.Context, registered map[string][]registeredModel) error {
 	rows, err := r.DB.Query(ctx, `
-		SELECT k.id, k.token_hash, p.slug, k.models_synced FROM api_keys k JOIN projects p ON p.id = k.project_id
+		SELECT k.id, k.token_hash, p.slug, k.models_synced, COALESCE(k.environment_id::text, ''), k.models
+		FROM api_keys k JOIN projects p ON p.id = k.project_id
 		WHERE k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now())`)
 	if err != nil {
 		return err
 	}
-	type key struct{ id, hash, project, synced string }
+	type key struct {
+		id, hash, project, synced string
+		scope                     KeyScope
+	}
 	var ks []key
 	for rows.Next() {
 		var k key
-		if err := rows.Scan(&k.id, &k.hash, &k.project, &k.synced); err != nil {
+		if err := rows.Scan(&k.id, &k.hash, &k.project, &k.synced, &k.scope.EnvID, &k.scope.Models); err != nil {
 			rows.Close()
 			return err
 		}
@@ -267,8 +307,7 @@ func (r *Reconciler) syncKeys(ctx context.Context, registered map[string][]strin
 	}
 	var errs []error
 	for _, k := range ks {
-		models := append([]string(nil), registered[k.project]...)
-		sort.Strings(models)
+		models := k.scope.filter(registered[k.project])
 		h := hashStrings(models...)
 		if h == k.synced {
 			continue
@@ -284,28 +323,28 @@ func (r *Reconciler) syncKeys(ctx context.Context, registered map[string][]strin
 	return errors.Join(errs...)
 }
 
-// ProjectModels returns the registered model names of a project (for new keys).
-func ProjectModels(ctx context.Context, db *pgxpool.Pool, projectSlug string) ([]string, string, error) {
+// ProjectModels returns the registered model names a new key with this scope
+// may call, and their hash (same as syncKeys computes, so no resync is needed).
+func ProjectModels(ctx context.Context, db *pgxpool.Pool, projectSlug string, scope KeyScope) ([]string, string, error) {
 	rows, err := db.Query(ctx, `
-		SELECT g.model_name FROM gateway_models g
+		SELECT g.model_name, s.environment_id::text FROM gateway_models g
 		JOIN services s ON s.id = g.service_id
 		JOIN environments e ON e.id = s.environment_id
 		JOIN projects p ON p.id = e.project_id
-		WHERE p.slug = $1 AND g.status = 'registered' AND s.deleted_at IS NULL
-		ORDER BY g.model_name`, projectSlug)
+		WHERE p.slug = $1 AND g.status = 'registered' AND s.deleted_at IS NULL`, projectSlug)
 	if err != nil {
 		return nil, "", err
 	}
 	defer rows.Close()
-	var names []string
+	var ms []registeredModel
 	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
+		var m registeredModel
+		if err := rows.Scan(&m.Name, &m.EnvID); err != nil {
 			return nil, "", err
 		}
-		names = append(names, n)
+		ms = append(ms, m)
 	}
-	sort.Strings(names) // same order as syncKeys, so the hashes match
+	names := scope.filter(ms)
 	return names, hashStrings(names...), rows.Err()
 }
 
@@ -375,4 +414,12 @@ func (r *Reconciler) secret(ctx context.Context, envID, name string) (string, er
 func hashStrings(parts ...string) string {
 	h := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(h[:16])
+}
+
+// localContainerName mirrors drivers.ContainerName for a deployment.
+func localContainerName(project, env, service, deploymentID string) string {
+	if len(deploymentID) > 8 {
+		deploymentID = deploymentID[:8]
+	}
+	return fmt.Sprintf("byrgi-%s-%s-%s-%s", project, env, service, deploymentID)
 }

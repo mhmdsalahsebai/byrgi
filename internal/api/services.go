@@ -158,9 +158,17 @@ func endpointFor(s *serviceOut) string {
 func (a *API) listServices(w http.ResponseWriter, r *http.Request) error {
 	q := serviceSelect
 	args := []any{}
+	where := []string{}
 	if p := r.URL.Query().Get("project"); p != "" {
-		q += ` WHERE p.slug = $1`
 		args = append(args, p)
+		where = append(where, fmt.Sprintf("p.slug = $%d", len(args)))
+	}
+	if e := r.URL.Query().Get("env"); e != "" {
+		args = append(args, e)
+		where = append(where, fmt.Sprintf("e.name = $%d", len(args)))
+	}
+	if len(where) > 0 {
+		q += ` WHERE ` + strings.Join(where, " AND ")
 	}
 	rows, err := a.DB.Query(r.Context(), q+` ORDER BY s.created_at`, args...)
 	if err != nil {
@@ -542,6 +550,9 @@ func (a *API) checkFit(ctx context.Context, serverID string, v *spec.VLLM, info 
 	if err := json.Unmarshal(raw, &caps); err != nil {
 		return err
 	}
+	if v.CPU { // runs in host RAM; only the disk check applies
+		return checkDisk(caps, info)
+	}
 	if len(caps.GPUs) < v.GPUCount {
 		return &httpError{Status: 409, Message: fmt.Sprintf("server has %d GPU(s), %d requested", len(caps.GPUs), v.GPUCount),
 			Details: map[string]any{"code": "not_enough_gpus"}}
@@ -557,6 +568,10 @@ func (a *API) checkFit(ctx context.Context, serverID string, v *spec.VLLM, info 
 			Message: fmt.Sprintf("model needs ~%s VRAM but %d GPU(s) provide ~%s usable; use more GPUs, a smaller/quantized model, or force", gib(info.EstVRAMBytes), v.GPUCount, gib(usable)),
 			Details: map[string]any{"code": "vram_insufficient", "est_vram_bytes": info.EstVRAMBytes, "usable_vram_bytes": usable}}
 	}
+	return checkDisk(caps, info)
+}
+
+func checkDisk(caps gpuCaps, info *hf.ModelInfo) error {
 	if free, _ := caps.DiskFreeBytes.Int64(); free > 0 && info.TotalBytes > free {
 		return &httpError{Status: 409, Message: fmt.Sprintf("model download is %s but only %s disk is free", gib(info.TotalBytes), gib(free)),
 			Details: map[string]any{"code": "disk_insufficient"}}

@@ -175,6 +175,7 @@ function Message({ m, streaming }: { m: Msg; streaming: boolean }) {
             <div className="mt-2 text-xs whitespace-pre-wrap text-fg-muted">{m.reasoning}</div>
           </details>
         )}
+        {streaming && !m.content && !m.reasoning && <Waiting />}
         <div className="leading-relaxed break-words whitespace-pre-wrap">
           {m.content}
           {streaming && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-primary align-text-bottom" />}
@@ -190,5 +191,20 @@ function Message({ m, streaming }: { m: Msg; streaming: boolean }) {
         )}
       </div>
     </li>
+  );
+}
+
+/** Shown until the first token arrives, so a slow or unreachable model is visible. */
+function Waiting() {
+  const [s, setS] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setS((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <p className="mb-1 text-sm text-fg-muted">
+      Waiting for the model{s > 0 && ` · ${s}s`}
+      {s >= 10 && " (the gateway retries an unreachable model before giving up; check the model and its server)"}
+    </p>
   );
 }

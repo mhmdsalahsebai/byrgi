@@ -14,7 +14,7 @@ const KINDS: { kind: DeployKind; label: string; about: string }[] = [
   { kind: "mcp", label: "MCP gateway", about: "The project's tool gateway: runs the MCP servers you allow from the catalog and exposes only their allowed tools to agents." },
 ];
 
-export default async function NewService({ searchParams }: { searchParams: Promise<{ kind?: string; project?: string }> }) {
+export default async function NewService({ searchParams }: { searchParams: Promise<{ kind?: string; project?: string; env?: string }> }) {
   if (!(await can({ service: ["deploy"] }))) redirect("/services");
   const sp = await searchParams;
   const k = KINDS.find((x) => x.kind === sp.kind) ?? KINDS[0];
@@ -23,14 +23,16 @@ export default async function NewService({ searchParams }: { searchParams: Promi
     api<Project[]>("/api/v1/projects"), api<Server[]>("/api/v1/servers"), api<Service[]>("/api/v1/services"),
   ]);
   const usable = servers.filter((s) => s.status !== "pending");
-  const live = services.filter((s) => s.status !== "deleting");
+  // With a project/environment chosen, offer only its models and gateways.
+  const live = services.filter((s) => s.status !== "deleting" &&
+    (!sp.project || (s.project === sp.project && s.environment === (sp.env || "production"))));
   const opt = (s: Service) => ({ value: s.name, label: `${s.name} · ${s.project}/${s.environment} on ${s.server_name}` });
 
   return (
     <>
       <PageHeader title="Deploy" description={k.about} />
       <div className="mb-5">
-        <Tabs items={KINDS.map((x) => ({ href: `/services/new?kind=${x.kind}`, label: x.label, active: kind === x.kind }))} />
+        <Tabs items={KINDS.map((x) => ({ href: `/services/new?${new URLSearchParams({ kind: x.kind, ...(sp.project ? { project: sp.project } : {}), ...(sp.env ? { env: sp.env } : {}) })}`, label: x.label, active: kind === x.kind }))} />
       </div>
       {projects.length === 0 || usable.length === 0 ? (
         <Card>
@@ -42,7 +44,8 @@ export default async function NewService({ searchParams }: { searchParams: Promi
         <DeployForm
           key={kind}
           kind={kind}
-          projects={[...projects].sort((a, b) => (a.slug === sp.project ? -1 : b.slug === sp.project ? 1 : 0)).map((p) => ({ value: p.slug, label: p.name }))}
+          projects={projects.flatMap((p) => p.environments.map((e) => ({ value: `${p.slug}/${e}`, label: `${p.name} / ${e}` })))}
+          selected={sp.project ? `${sp.project}/${sp.env || "production"}` : undefined}
           models={live.filter((s) => s.kind === "model").map(opt)}
           gateways={live.filter((s) => s.kind === "mcp").map(opt)}
           servers={usable.map((s) => {

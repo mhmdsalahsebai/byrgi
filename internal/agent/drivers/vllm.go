@@ -43,7 +43,7 @@ func (v *VLLM) Validate(cmd *agentv1.DeployCommand) error {
 	if s == nil || !hf.ValidRepo(s.HfRepo) {
 		return fail(agentv1.FailureReason_FAILURE_REASON_INVALID_SPEC, "vllm spec requires a valid hf_repo")
 	}
-	if s.GpuCount < 1 {
+	if s.GpuCount < 1 && !s.Cpu {
 		return fail(agentv1.FailureReason_FAILURE_REASON_INVALID_SPEC, "gpu_count must be >= 1")
 	}
 	return nil
@@ -96,32 +96,49 @@ func (v *VLLM) Apply(ctx context.Context, cmd *agentv1.DeployCommand, report Rep
 
 	// 3. GPUs: claim free devices. If the previous release holds them, the
 	// swap cannot be blue/green; the agent replaces it in place.
-	gpus, err := v.claimGPUs(ctx, cmd, int(s.GpuCount))
-	if err != nil {
-		return "", err
+	// CPU models claim no GPUs and run blue/green like apps.
+	var gpus []string
+	if !s.Cpu {
+		if gpus, err = v.claimGPUs(ctx, cmd, int(s.GpuCount)); err != nil {
+			return "", err
+		}
 	}
 
 	labels := baseLabels(cmd)
-	labels[LabelGPUs] = strings.Join(gpus, ",")
+	if !s.Cpu {
+		labels[LabelGPUs] = strings.Join(gpus, ",")
+	}
 	v.Docker.traefikLabels(labels, cmd, s.Domain, ModelPort)
 
 	args := []string{
 		"/model",
 		"--served-model-name", s.ServedModelName,
 		"--host", "0.0.0.0", "--port", strconv.Itoa(ModelPort),
-		"--tensor-parallel-size", strconv.Itoa(int(s.GpuCount)),
-		"--gpu-memory-utilization", strconv.FormatFloat(s.GpuMemoryUtilization, 'f', 2, 64),
+	}
+	if !s.Cpu {
+		args = append(args,
+			"--tensor-parallel-size", strconv.Itoa(int(s.GpuCount)),
+			"--gpu-memory-utilization", strconv.FormatFloat(s.GpuMemoryUtilization, 'f', 2, 64))
 	}
 	if s.MaxModelLen > 0 {
 		args = append(args, "--max-model-len", strconv.Itoa(int(s.MaxModelLen)))
 	}
 	args = append(args, s.ExtraArgs...)
+	if s.Cpu && !hasCompileArg(s.ExtraArgs) {
+		// torch.compile warmup on CPU can take 10+ minutes on small machines;
+		// eager mode starts in about a minute. Pass -O<n> or --compilation-config to opt back in.
+		args = append(args, "--enforce-eager")
+	}
 
+	env := []string{"VLLM_API_KEY=" + s.ApiKey, "HF_HUB_OFFLINE=1"}
+	if s.Cpu {
+		env = append(env, "VLLM_CPU_KVCACHE_SPACE=1") // GiB of host RAM for the KV cache (default 4)
+	}
 	cfg := &container.Config{
 		Image:      s.Image,
 		Entrypoint: []string{"vllm", "serve"},
 		Cmd:        args,
-		Env:        []string{"VLLM_API_KEY=" + s.ApiKey, "HF_HUB_OFFLINE=1"},
+		Env:        env,
 		Labels:     labels,
 	}
 	host := &container.HostConfig{
@@ -129,17 +146,21 @@ func (v *VLLM) Apply(ctx context.Context, cmd *agentv1.DeployCommand, report Rep
 		Mounts: []mount.Mount{{
 			Type: mount.TypeBind, Source: dir, Target: "/model", ReadOnly: true,
 		}},
-		Resources: container.Resources{DeviceRequests: []container.DeviceRequest{{
-			Driver: "nvidia", DeviceIDs: gpus, Capabilities: [][]string{{"gpu"}},
-		}}},
+		Resources:     gpuResources(gpus),
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyOnFailure, MaximumRetryCount: 3},
 		LogConfig:     container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "50m", "max-file": "3"}},
 		SecurityOpt:   []string{"no-new-privileges"},
 	}
 
-	report(agentv1.DeploymentPhase_DEPLOYMENT_PHASE_STARTING, fmt.Sprintf("starting vLLM on GPU %s", strings.Join(gpus, ",")), 0)
+	where := "CPU"
+	if !s.Cpu {
+		where = "GPU " + strings.Join(gpus, ",")
+	}
+	report(agentv1.DeploymentPhase_DEPLOYMENT_PHASE_STARTING, "starting vLLM on "+where, 0)
 	id, err := v.Docker.Run(ctx, ContainerName(cmd), cfg, host, netName, cmd.ServiceName)
-	v.gpuMu.Unlock() // the container now holds its GPU label
+	if !s.Cpu {
+		v.gpuMu.Unlock() // the container now holds its GPU label
+	}
 	if err != nil {
 		return "", err
 	}
@@ -177,6 +198,24 @@ func (v *VLLM) claimGPUs(ctx context.Context, cmd *agentv1.DeployCommand, n int)
 		return nil, fail(agentv1.FailureReason_FAILURE_REASON_NO_GPU, "%d GPU(s) requested but only %d free (others are used by running models)", n, len(free))
 	}
 	return free[:n], nil
+}
+
+func hasCompileArg(args []string) bool {
+	for _, a := range args {
+		if a == "--enforce-eager" || strings.HasPrefix(a, "-O") || strings.HasPrefix(a, "--compilation-config") {
+			return true
+		}
+	}
+	return false
+}
+
+func gpuResources(gpus []string) container.Resources {
+	if len(gpus) == 0 {
+		return container.Resources{}
+	}
+	return container.Resources{DeviceRequests: []container.DeviceRequest{{
+		Driver: "nvidia", DeviceIDs: gpus, Capabilities: [][]string{{"gpu"}},
+	}}}
 }
 
 func freeOf(all []string, used map[string]bool) []string {

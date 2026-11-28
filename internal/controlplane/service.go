@@ -148,6 +148,9 @@ func (s *Service) recvLoop(ctx context.Context, stream agentv1.AgentService_Conn
 			if err := s.saveCapabilities(ctx, serverID, m.Heartbeat.Capabilities, ""); err != nil {
 				log.Error("save heartbeat", "err", err)
 			}
+			if m.Heartbeat.DeploymentsListed {
+				s.failVanished(ctx, serverID, m.Heartbeat.Deployments, log)
+			}
 		case *agentv1.AgentMessage_Status:
 			if err := s.recordStatus(ctx, serverID, m.Status); err != nil {
 				log.Error("record status", "err", err, "deployment", m.Status.DeploymentId)
@@ -384,6 +387,32 @@ func (s *Service) setDeployment(ctx context.Context, id, phase, reason, msg stri
 	// Record an event on phase changes (not on every progress tick).
 	if prevPhase != phase || (phase != "downloading" && prevMsg != msg) {
 		s.DB.Exec(ctx, `INSERT INTO deployment_events (deployment_id, phase, message) VALUES ($1, $2, $3)`, id, phase, msg) //nolint:errcheck
+	}
+}
+
+// failVanished fails "running" deployments on serverID whose container is no
+// longer on the node (removed by hand, Docker reset). The grace period skips
+// deployments that turned running after the node took its container list.
+func (s *Service) failVanished(ctx context.Context, serverID string, present []string, log *slog.Logger) {
+	rows, err := s.DB.Query(ctx, `
+		SELECT id FROM deployments
+		WHERE server_id = $1 AND phase = 'running' AND updated_at < now() - interval '2 minutes'
+		  AND NOT (id::text = ANY($2))`, serverID, present)
+	if err != nil {
+		log.Error("check vanished deployments", "err", err)
+		return
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		log.Error("check vanished deployments", "err", err)
+		return
+	}
+	for _, id := range ids {
+		log.Warn("deployment container is gone from the node", "deployment", id)
+		s.setDeployment(ctx, id, "failed", "container_gone", "the container is no longer on the node; redeploy to start it again", 0, "")
+	}
+	if len(ids) > 0 {
+		s.changed()
 	}
 }
 

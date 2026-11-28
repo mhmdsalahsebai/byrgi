@@ -42,6 +42,10 @@ message Hello {
 
 message Heartbeat {
   Capabilities capabilities = 1;
+  // Deployment ids that have a container on the node (any state). The control
+  // plane fails "running" deployments whose container disappeared.
+  repeated string deployments = 2;
+  bool deployments_listed = 3; // false when Docker could not be listed
 }
 
 message Capabilities {
@@ -59,6 +63,10 @@ message Capabilities {
   repeated Gpu gpus = 12;
   repeated string warnings = 13; // compatibility problems detected on the node
   repeated CachedModel model_cache = 14;
+  // Control-plane gateway container attached to every project network, set
+  // only on a node that shares a Docker host with the control plane. The
+  // gateway then reaches models without a public domain by container name.
+  string gateway_container = 15;
 }
 
 // One model revision in the node's weight cache (<data-dir>/models).
@@ -203,6 +211,7 @@ message VllmSpec {
   int32 max_model_len = 9;
   double gpu_memory_utilization = 10;
   repeated string extra_args = 11;
+  bool cpu = 12;                   // run on CPU (vLLM CPU image, no GPUs claimed)
 }
 
 // Docker MCP Gateway for one project environment. It runs every allowed MCP

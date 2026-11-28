@@ -43,13 +43,16 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
     <>
       <AutoRefresh active={busy} />
       <PageHeader title={svc.name} badge={<Badge status={svc.status} />}
-        description={`${svc.project}/${svc.environment} · ${subtitle} · on ${svc.server_name}`}
+        description={<>
+          <Link href={`/projects/${encodeURIComponent(svc.project)}${svc.environment !== "production" ? `?env=${encodeURIComponent(svc.environment)}` : ""}`}>{svc.project}/{svc.environment}</Link>
+          {` · ${subtitle} · on ${svc.server_name}`}
+        </>}
         actions={svc.status === "deleting" ? (
           <span className="text-fg-muted">Deleting: waiting for the server to stop it</span>
         ) : (
           <>
             {canChat && svc.kind === "model" && gw?.status === "registered" && (
-              <ButtonLink href={`/playground?model=${encodeURIComponent(gw.model)}`} variant="secondary">Chat</ButtonLink>
+              <ButtonLink href={`/projects/${encodeURIComponent(svc.project)}/playground?model=${encodeURIComponent(gw.model)}${svc.environment !== "production" ? `&env=${encodeURIComponent(svc.environment)}` : ""}`} variant="secondary">Chat</ButtonLink>
             )}
             {canManage && (
               <>
@@ -63,6 +66,7 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
                 </form>
                 <form action={serviceAction}>
                   <Hidden name="id" value={svc.id} />
+                  <Hidden name="back" value={`/projects/${encodeURIComponent(svc.project)}/services${svc.environment !== "production" ? `?env=${encodeURIComponent(svc.environment)}` : ""}`} />
                   <Button name="action" value="delete" variant="danger">Delete</Button>
                 </form>
               </>
@@ -83,7 +87,7 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
               {gw.status === "pending" && <p className="text-fg-muted">Registered once a deployment is running.</p>}
               {gw.error && <Notice tone="danger" className="mb-0">{gw.error}</Notice>}
               <div>
-                <Label>Call it with a project API key (create one on the <Link href={`/projects/${encodeURIComponent(svc.project)}`}>project page</Link>)</Label>
+                <Label>Call it with a project API key (create one on the project&apos;s <Link href={`/projects/${encodeURIComponent(svc.project)}/keys`}>API keys</Link> page)</Label>
                 <CodeBlock>{`curl ${gw.base_url || "https://<gateway>/v1"}/chat/completions \\
   -H "Authorization: Bearer $BYRGI_API_KEY" -H "Content-Type: application/json" \\
   -d '{"model":"${gw.model}","messages":[{"role":"user","content":"Hello"}]}'`}</CodeBlock>

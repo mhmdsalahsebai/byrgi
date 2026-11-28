@@ -120,7 +120,7 @@ func (s *Service) buildCommand(ctx context.Context, job *jobs.Job) (*agentv1.Con
 			HfRepo: v.HFRepo, Revision: v.Revision, GpuCount: int32(v.GPUCount), Image: v.Image,
 			ServedModelName: v.ServedModelName, Domain: v.Domain, ApiKey: key, HfToken: hfToken,
 			MaxModelLen: int32(v.MaxModelLen), GpuMemoryUtilization: v.GPUMemoryUtilization,
-			ExtraArgs: v.ExtraArgs,
+			ExtraArgs: v.ExtraArgs, Cpu: v.CPU,
 		}}
 
 	case "mcp.gateway":

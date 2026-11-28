@@ -15,3 +15,10 @@ func containerListDead() container.ListOptions {
 		filters.Arg("status", "dead"),
 	)}
 }
+
+func containerListDeployments() container.ListOptions {
+	return container.ListOptions{All: true, Filters: filters.NewArgs(
+		filters.Arg("label", drivers.LabelManaged+"=true"),
+		filters.Arg("label", drivers.LabelDeployment),
+	)}
+}

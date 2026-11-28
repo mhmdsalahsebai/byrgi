@@ -1,7 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
-import { addServer, allowMcpServer, createApiKey, createProject, deploy, setSecret, type FormState } from "@/app/(dash)/actions";
+import { useActionState, useState, type ComponentProps } from "react";
+import {
+  addServer, allowMcpServer, createApiKey, createEnvironment, createProject, deleteEnvironment, deploy, setSecret, type FormState,
+} from "@/app/(dash)/actions";
 import type { CatalogServer } from "@/lib/api";
 import {
   Button, ButtonLink, Card, Checkbox, CodeBlock, ErrorText, Field, Grid, Hidden, Inline, Input, Notice, Select, Textarea,
@@ -52,17 +54,18 @@ export function CreateProjectForm() {
   );
 }
 
-export function SecretForm({ project }: { project: string }) {
+export function SecretForm({ project, env }: { project: string; env: string }) {
   const [state, action, pending] = useActionState(setSecret, empty);
   return (
     <form action={action} className="flex flex-col gap-3">
       <Hidden name="project" value={project} />
+      <Hidden name="env" value={env} />
       <div className="flex flex-wrap items-end gap-2">
         <Field label="Name" className="w-48"><Input name="name" placeholder="HF_TOKEN" pattern="[A-Z_][A-Z0-9_]*" required /></Field>
         <Field label="Value" className="min-w-48 flex-1"><Input name="value" type="password" required autoComplete="off" /></Field>
         <Button disabled={pending}>Save</Button>
       </div>
-      <p className="text-xs text-fg-muted">Values are encrypted (AES-256-GCM) and can never be read back through the API.</p>
+      <p className="text-xs text-fg-muted">Saved in <strong>{env}</strong> only. Values are encrypted (AES-256-GCM) and can never be read back through the API.</p>
       <ErrorText>{state.error}</ErrorText>
     </form>
   );
@@ -80,8 +83,9 @@ const keyText: Record<string, { title: string; body: string }> = {
 
 const options = (xs: Opt[]) => xs.map((o) => <option key={o.value} value={o.value}>{o.label}</option>);
 
-export function DeployForm({ kind, projects, servers, models = [], gateways = [] }: {
-  kind: DeployKind; projects: Opt[]; servers: Opt[]; models?: Opt[]; gateways?: Opt[];
+export function DeployForm({ kind, projects, selected, servers, models = [], gateways = [] }: {
+  /** Values are "<project>/<environment>". */
+  kind: DeployKind; projects: Opt[]; selected?: string; servers: Opt[]; models?: Opt[]; gateways?: Opt[];
 }) {
   const [state, action, pending] = useActionState(deploy, empty);
   const v = state.values ?? {};
@@ -105,7 +109,7 @@ export function DeployForm({ kind, projects, servers, models = [], gateways = []
       <form action={action} className="flex flex-col gap-5">
         <Hidden name="kind" value={kind} />
         <Grid>
-          <Field label="Project"><Select name="project" defaultValue={v.project} required>{options(projects)}</Select></Field>
+          <Field label="Project / environment"><Select name="project" defaultValue={v.project ?? selected} required>{options(projects)}</Select></Field>
           <Field label="Server"><Select name="server_id" defaultValue={v.server_id} required>{options(servers)}</Select></Field>
           <Field label="Service name">
             <Input name="name" defaultValue={v.name ?? (kind === "mcp" ? "mcp" : undefined)}
@@ -222,15 +226,28 @@ export function DeployForm({ kind, projects, servers, models = [], gateways = []
   );
 }
 
-export function ApiKeyForm({ project, disabled }: { project: string; disabled?: string }) {
+export function ApiKeyForm({ project, envs, env, models, disabled }: {
+  project: string; envs: string[]; env: string;
+  /** Model services of the project: public gateway name and environment. */
+  models: { name: string; environment: string; running: boolean }[];
+  disabled?: string;
+}) {
   const [state, action, pending] = useActionState(createApiKey, empty);
   const v = state.values ?? {};
+  const [scopeEnv, setScopeEnv] = useState(v.environment ?? env);
   if (disabled) return <Notice tone="warning" title="API keys are unavailable">{disabled}</Notice>;
+  const choices = models.filter((m) => !scopeEnv || m.environment === scopeEnv);
   return (
     <form action={action} className="flex flex-col gap-4">
       <Hidden name="project" value={project} />
       <Grid>
-        <Field label="Name"><Input name="name" defaultValue={v.name} placeholder="backend-prod" maxLength={64} required /></Field>
+        <Field label="Name"><Input name="name" defaultValue={v.name} placeholder={`backend-${env}`} maxLength={64} required /></Field>
+        <Field label="Environment" hint="which models the key reaches">
+          <Select name="environment" value={scopeEnv} onChange={(e) => setScopeEnv(e.target.value)}>
+            <option value="">All environments</option>
+            {envs.map((e) => <option key={e} value={e}>{e} only</option>)}
+          </Select>
+        </Field>
         <Field label="Expires after" hint="days; empty = never">
           <Input name="expires_in_days" type="number" min={0} max={3650} defaultValue={v.expires_in_days} placeholder="never" />
         </Field>
@@ -244,6 +261,20 @@ export function ApiKeyForm({ project, disabled }: { project: string; disabled?: 
           <Input name="budget_duration" defaultValue={v.budget_duration} placeholder="lifetime" pattern="[0-9]{1,4}(s|m|h|d|mo)" />
         </Field>
       </Grid>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1.5 text-sm font-medium text-fg">
+          Models <span className="ml-1.5 font-normal text-fg-subtle">leave all unticked for every model{scopeEnv ? ` in ${scopeEnv}` : ""}, including ones deployed later</span>
+        </legend>
+        {choices.length === 0 ? (
+          <p className="text-sm text-fg-muted">No model services {scopeEnv ? `in ${scopeEnv}` : "in this project"} yet.</p>
+        ) : (
+          <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+            {choices.map((m) => (
+              <Checkbox key={m.name} name="model" value={m.name} label={<code>{m.name}</code>} hint={m.running ? undefined : "not running"} />
+            ))}
+          </div>
+        )}
+      </fieldset>
       <ErrorText>{state.error}</ErrorText>
       {state.result?.key && (
         <Notice tone="success" title="Copy this key now. It is shown only once." className="mb-0">
@@ -254,7 +285,7 @@ export function ApiKeyForm({ project, disabled }: { project: string; disabled?: 
   -H "Authorization: Bearer ${state.result.key}" -H "Content-Type: application/json" \\
   -d '{"model":"${state.result.models.split(", ")[0] || `${project}/<model>`}","messages":[{"role":"user","content":"Hello"}]}'`}</CodeBlock>
             )}
-            <span className="text-xs text-fg-muted">Models: {state.result.models || "none yet; models deployed in this project are added automatically"}</span>
+            <span className="text-xs text-fg-muted">Can call now: {state.result.models || "nothing running yet; matching models are added automatically once they run"}</span>
           </div>
         </Notice>
       )}
@@ -283,7 +314,7 @@ export function AllowMcpForm({ gateway, server, secrets, current }: {
           <div className="flex flex-col gap-3">
             <div>
               <h3>Secrets</h3>
-              <p className="text-xs text-fg-muted">Map each secret to a project secret. The value goes only to this server&apos;s container. Missing one? Set it on the project page first.</p>
+              <p className="text-xs text-fg-muted">Map each secret to a project secret. The value goes only to this server&apos;s container. Missing one? Add it under Environments &amp; secrets first.</p>
             </div>
             {server.secrets.map((s) => (
               <Field key={s.name} label={s.name} hint={`${s.env}${s.description ? ` · ${s.description}` : ""}`}>
@@ -326,4 +357,48 @@ export function AllowMcpForm({ gateway, server, secrets, current }: {
       </form>
     </Card>
   );
+}
+
+export function EnvironmentForm({ project, envs }: { project: string; envs: string[] }) {
+  const [state, action, pending] = useActionState(createEnvironment, empty);
+  return (
+    <form action={action} className="flex flex-col gap-3">
+      <Hidden name="project" value={project} />
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Name" className="w-48"><Input name="name" placeholder="staging" pattern="[a-z0-9][a-z0-9\-]{0,20}" required /></Field>
+        <Field label="Copy secrets from" hint="optional" className="w-56">
+          <Select name="copy_secrets_from" defaultValue="">
+            <option value="">Start empty</option>
+            {envs.map((e) => <option key={e} value={e}>{e}</option>)}
+          </Select>
+        </Field>
+        <Button disabled={pending}>{pending ? "Creating…" : "Create environment"}</Button>
+      </div>
+      <p className="text-xs text-fg-muted">Each environment has its own Docker network, secrets and services; model names get the environment in them (<code>{project}/&lt;env&gt;/&lt;service&gt;</code>).</p>
+      <ErrorText>{state.error}</ErrorText>
+      {state.result && (
+        <Notice tone="success" className="mb-0">
+          Created <strong>{state.result.name}</strong>{Number(state.result.secrets_copied) > 0 && ` with ${state.result.secrets_copied} secret(s) copied`}.
+        </Notice>
+      )}
+    </form>
+  );
+}
+
+export function DeleteEnvironmentButton({ project, env }: { project: string; env: string }) {
+  const [state, action, pending] = useActionState(deleteEnvironment, empty);
+  return (
+    <form action={action} className="flex flex-col items-end gap-1"
+      onSubmit={(e) => { if (!confirm(`Delete the ${env} environment and its secrets? This cannot be undone.`)) e.preventDefault(); }}>
+      <Hidden name="project" value={project} />
+      <Hidden name="env" value={env} />
+      <Button variant="danger" size="sm" disabled={pending}>Delete</Button>
+      {state.error && <span className="max-w-64 text-right text-xs text-danger">{state.error}</span>}
+    </form>
+  );
+}
+
+/** Submit button that asks before an irreversible action. */
+export function ConfirmButton({ message, children, ...props }: ComponentProps<typeof Button> & { message: string }) {
+  return <Button {...props} onClick={(e) => { if (!confirm(message)) e.preventDefault(); }}>{children}</Button>;
 }

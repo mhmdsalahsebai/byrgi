@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -94,6 +95,8 @@ func nullFloat(v float64) *float64 {
 type apiKey struct {
 	ID             string     `json:"id"`
 	Project        string     `json:"project"`
+	Environment    string     `json:"environment"` // "" = every environment
+	Models         []string   `json:"models"`      // empty = every model in scope
 	Name           string     `json:"name"`
 	Prefix         string     `json:"prefix"`
 	RPMLimit       *int       `json:"rpm_limit"`
@@ -112,10 +115,11 @@ type apiKey struct {
 
 func (a *API) listAPIKeys(w http.ResponseWriter, r *http.Request) error {
 	rows, err := a.DB.Query(r.Context(), `
-		SELECT k.id, p.slug, k.name, k.prefix, k.rpm_limit, k.tpm_limit, k.max_parallel, k.max_budget, k.budget_duration,
+		SELECT k.id, p.slug, COALESCE(e.name, ''), k.models, k.name, k.prefix, k.rpm_limit, k.tpm_limit, k.max_parallel, k.max_budget, k.budget_duration,
 		       k.expires_at, k.revoked_at, k.created_at,
 		       COALESCE(u.requests, 0), COALESCE(u.tokens, 0), COALESCE(u.spend, 0), u.last_used
 		FROM api_keys k JOIN projects p ON p.id = k.project_id
+		LEFT JOIN environments e ON e.id = k.environment_id
 		LEFT JOIN LATERAL (
 			SELECT count(*) FILTER (WHERE status = 'success') AS requests, sum(total_tokens)::bigint AS tokens, sum(spend) AS spend,
 			       max(started_at) AS last_used
@@ -128,7 +132,7 @@ func (a *API) listAPIKeys(w http.ResponseWriter, r *http.Request) error {
 	out := []apiKey{}
 	for rows.Next() {
 		var k apiKey
-		if err := rows.Scan(&k.ID, &k.Project, &k.Name, &k.Prefix, &k.RPMLimit, &k.TPMLimit, &k.MaxParallel, &k.MaxBudget, &k.BudgetDuration,
+		if err := rows.Scan(&k.ID, &k.Project, &k.Environment, &k.Models, &k.Name, &k.Prefix, &k.RPMLimit, &k.TPMLimit, &k.MaxParallel, &k.MaxBudget, &k.BudgetDuration,
 			&k.ExpiresAt, &k.RevokedAt, &k.CreatedAt, &k.Requests, &k.TotalTokens, &k.Spend, &k.LastUsedAt); err != nil {
 			return err
 		}
@@ -143,8 +147,10 @@ func (a *API) createAPIKey(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var in struct {
-		Name          string `json:"name"`
-		ExpiresInDays int    `json:"expires_in_days,omitempty"`
+		Name          string   `json:"name"`
+		ExpiresInDays int      `json:"expires_in_days,omitempty"`
+		Environment   string   `json:"environment,omitempty"` // limit the key to one environment
+		Models        []string `json:"models,omitempty"`      // limit the key to these public model names
 		limitsIn
 	}
 	if err := readJSON(r, &in); err != nil {
@@ -162,11 +168,27 @@ func (a *API) createAPIKey(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx := r.Context()
 	slug := r.PathValue("slug")
-	var projectID string
-	if err := a.DB.QueryRow(ctx, `SELECT id FROM projects WHERE slug = $1`, slug).Scan(&projectID); err != nil {
-		return errf(404, "project %q not found", slug)
+	projectID, err := a.projectID(r, slug)
+	if err != nil {
+		return err
 	}
-	models, modelsHash, err := gateway.ProjectModels(ctx, a.DB, slug)
+	var envID *string
+	scope := gateway.KeyScope{}
+	if in.Environment != "" {
+		id, err := a.envID(r, slug, in.Environment)
+		if err != nil {
+			return err
+		}
+		envID, scope.EnvID = &id, id
+	}
+	if len(in.Models) > 50 {
+		return errf(400, "at most 50 models per key")
+	}
+	scope.Models, err = a.checkKeyModels(r, projectID, scope.EnvID, in.Models)
+	if err != nil {
+		return err
+	}
+	models, modelsHash, err := gateway.ProjectModels(ctx, a.DB, slug, scope)
 	if err != nil {
 		return err
 	}
@@ -185,10 +207,11 @@ func (a *API) createAPIKey(w http.ResponseWriter, r *http.Request) error {
 	defer tx.Rollback(ctx) //nolint:errcheck
 	var id string
 	err = tx.QueryRow(ctx, `
-		INSERT INTO api_keys (project_id, name, prefix, token_hash, rpm_limit, tpm_limit, max_parallel, max_budget, budget_duration, expires_at, models_synced)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+		INSERT INTO api_keys (project_id, name, prefix, token_hash, rpm_limit, tpm_limit, max_parallel, max_budget, budget_duration, expires_at, models_synced,
+		                      environment_id, models)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
 		projectID, in.Name, raw[:13], hash, nullInt(in.RPMLimit), nullInt(in.TPMLimit), nullInt(in.MaxParallel),
-		nullFloat(in.MaxBudget), in.BudgetDuration, expires, modelsHash).Scan(&id)
+		nullFloat(in.MaxBudget), in.BudgetDuration, expires, modelsHash, envID, scope.Models).Scan(&id)
 	if err != nil {
 		return err
 	}
@@ -203,12 +226,54 @@ func (a *API) createAPIKey(w http.ResponseWriter, r *http.Request) error {
 		a.Gateway.DeleteKey(context.Background(), hash) //nolint:errcheck
 		return err
 	}
-	a.audit(ctx, "api_key.create", slug+"/"+in.Name, map[string]any{"key_id": id, "prefix": raw[:13], "limits": in.limitsIn})
+	a.audit(ctx, "api_key.create", slug+"/"+in.Name, map[string]any{"key_id": id, "prefix": raw[:13], "limits": in.limitsIn,
+		"environment": in.Environment, "models": scope.Models})
 	writeJSON(w, 201, map[string]any{
 		"id": id, "key": raw, // shown once
 		"base_url": a.gatewayBaseURL(), "models": models,
 	})
 	return nil
+}
+
+// checkKeyModels validates model names for a key: each must be a model
+// service of the project (in envID when set), running or not, so a key can be
+// made before its model is up. Returns the deduplicated, sorted names.
+func (a *API) checkKeyModels(r *http.Request, projectID, envID string, names []string) ([]string, error) {
+	if len(names) == 0 {
+		return []string{}, nil
+	}
+	rows, err := a.DB.Query(r.Context(), `
+		SELECT p.slug, e.name, s.name FROM services s
+		JOIN environments e ON e.id = s.environment_id JOIN projects p ON p.id = e.project_id
+		WHERE e.project_id = $1 AND ($2 = '' OR e.id::text = $2) AND s.kind = 'model' AND s.deleted_at IS NULL`, projectID, envID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	known := map[string]bool{}
+	for rows.Next() {
+		var p, e, s string
+		if err := rows.Scan(&p, &e, &s); err != nil {
+			return nil, err
+		}
+		known[gateway.ModelName(p, e, s)] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	out := []string{}
+	for _, n := range names {
+		if !known[n] {
+			return nil, errf(400, "model %q is not a model of this project%s", n, map[bool]string{true: " environment", false: ""}[envID != ""])
+		}
+		if !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 func (a *API) gatewayBaseURL() string {
@@ -374,6 +439,7 @@ type managedModel struct {
 	Name           string     `json:"name"`
 	ServerID       string     `json:"server_id"`
 	ServerName     string     `json:"server_name"`
+	ServerStatus   string     `json:"server_status"` // pending | online | offline
 	HFRepo         string     `json:"hf_repo"`
 	Revision       string     `json:"revision"`
 	Status         string     `json:"status"`
@@ -392,7 +458,7 @@ type managedModel struct {
 
 func (a *API) listModels(w http.ResponseWriter, r *http.Request) error {
 	rows, err := a.DB.Query(r.Context(), `
-		SELECT s.id, p.slug, e.name, s.name, sv.id, sv.name,
+		SELECT s.id, p.slug, e.name, s.name, sv.id, sv.name, sv.status,
 		       COALESCE(rel.spec->>'hf_repo', ''), COALESCE(rel.spec->>'revision', ''),
 		       CASE WHEN s.deleted_at IS NOT NULL THEN 'deleting' ELSE COALESCE(dep.phase, 'none') END,
 		       COALESCE(m.revision, ''), COALESCE(m.license, ''), COALESCE(m.gated, false), m.license_acked_at,
@@ -418,7 +484,7 @@ func (a *API) listModels(w http.ResponseWriter, r *http.Request) error {
 	out := []managedModel{}
 	for rows.Next() {
 		var m managedModel
-		if err := rows.Scan(&m.ServiceID, &m.Project, &m.Environment, &m.Name, &m.ServerID, &m.ServerName, &m.HFRepo, &m.Revision, &m.Status,
+		if err := rows.Scan(&m.ServiceID, &m.Project, &m.Environment, &m.Name, &m.ServerID, &m.ServerName, &m.ServerStatus, &m.HFRepo, &m.Revision, &m.Status,
 			&m.Commit, &m.License, &m.Gated, &m.LicenseAckedAt, &m.WeightsBytes, &m.EstVRAMBytes,
 			&m.GatewayModel, &m.GatewayStatus, &m.GatewayError, &m.Requests30d, &m.Tokens30d); err != nil {
 			return err
