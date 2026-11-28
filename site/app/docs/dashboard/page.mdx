@@ -1,0 +1,37 @@
+export const metadata = { title: "Dashboard & roles" };
+
+# Dashboard & roles
+
+The dashboard runs on `:3000`. The first start creates an admin from `BYRGI_ADMIN_EMAIL` and `BYRGI_DASHBOARD_PASSWORD`. Sign-up is closed; admins add people on the **Users** page.
+
+## Roles
+
+| Role | Can |
+|---|---|
+| **admin** | Everything, including users, bans and impersonation |
+| **operator** | Deploy and operate services, keys, secrets, tools and the playground |
+| **viewer** | Read-only |
+
+Every server action and API route checks the role on the server.
+
+## Account security
+
+Password changes (12+ characters), TOTP two-step authentication with backup codes, personal API keys, signed-in devices and connected MCP apps. Sign-in, 2FA and password changes are rate limited.
+
+## Playground
+
+Chat with any running model through the gateway and see time to first token and tokens per second. The same endpoint works from scripts with a personal API key:
+
+```bash
+curl -N http://localhost:3000/api/chat -H "x-api-key: byrgi_..." \
+  -H "Content-Type: application/json" \
+  -d '{"model":"my-project/llm","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+## Byrgi as an MCP server
+
+The dashboard is itself an MCP server at `/api/mcp` with OAuth 2.1 sign-in. Tools: `list_projects`, `list_services`, `list_models`, `list_servers` and `chat`.
+
+```bash
+claude mcp add --transport http byrgi http://localhost:3000/api/mcp
+```

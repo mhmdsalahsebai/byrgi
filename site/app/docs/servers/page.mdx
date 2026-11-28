@@ -1,0 +1,34 @@
+export const metadata = { title: "Servers" };
+
+# Servers
+
+A server (node) is any Linux machine with Docker that runs the Byrgi agent. GPUs are optional.
+
+## Add a server
+
+```bash
+byrgi servers add gpu-1
+```
+
+The command prints a one-time install command. Run it as root on the machine. The agent connects out to `BYRGI_AGENT_PUBLIC_URL`, presents a join token, and receives a client certificate from the control plane's CA. After that it reconnects with mutual TLS.
+
+Before adding remote nodes, set `BYRGI_AGENT_PUBLIC_URL` and `BYRGI_AGENT_HOSTS` in `deploy/.env` so the certificate covers the address nodes use.
+
+## What a node reports
+
+- GPUs (model, memory, which ones are in use)
+- Cached model revisions, with size, whether they were verified and whether a container uses them
+- Status of every deployment it runs
+
+## Model cache
+
+```bash
+byrgi cache gpu-1                              # list cached weights
+byrgi cache gpu-1 purge OWNER/MODEL COMMIT     # remove one revision
+```
+
+Purging is refused while a container mounts the revision or a deploy is in progress on that node.
+
+## Single-machine setups
+
+A node on the same Docker host as the control plane can run with `--gateway-container byrgi-litellm-1`. The agent then attaches the gateway to every project network, so models without a public domain are reachable at `http://<container>:8000/v1`. Use this only when everything runs on one machine.

@@ -1,0 +1,22 @@
+export const metadata = { title: "Hosted models" };
+
+# Hosted models
+
+Not every workload needs your own GPU. A hosted model registers a third-party API in the gateway, so it is called with the same project keys, limits, budgets and usage tracking as self-hosted models.
+
+Supported providers: OpenAI, Anthropic, Gemini, Mistral, Groq, DeepSeek, xAI, Together, Fireworks, OpenRouter, or any OpenAI-compatible API through `api_base`.
+
+## Add one
+
+Store the provider key as a project secret, then create the model with `external`:
+
+| Field | Meaning |
+|---|---|
+| `provider` | One of the providers above |
+| `model` | The provider's model id |
+| `key_secret` | Name of the project secret holding the provider key |
+| `api_base` | Optional, for OpenAI-compatible endpoints |
+
+Nothing runs on a node and no server is chosen. The key secret belongs to you and is kept when the model is deleted.
+
+Apps and agents cannot wire a hosted model in directly yet; they call it through the gateway with a project API key.

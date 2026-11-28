@@ -1,0 +1,33 @@
+export const metadata = { title: "Configuration" };
+
+# Configuration
+
+`scripts/setup-env.sh` (run by `scripts/start.sh`) writes `deploy/.env`, which git ignores and is created with mode 600. It only fills empty or `change-me` values, so re-running it never changes existing credentials.
+
+| Key | Used for |
+|---|---|
+| `BYRGI_DASHBOARD_PASSWORD` | Password of the first dashboard admin (`BYRGI_ADMIN_EMAIL`, default `admin@byrgi.local`) |
+| `BETTER_AUTH_SECRET` | Signs dashboard sessions and OAuth tokens for MCP clients |
+| `BYRGI_ADMIN_TOKEN` | CLI and REST API (`Authorization: Bearer`) |
+| `BYRGI_MASTER_KEY`, `LITELLM_SALT_KEY` | Encrypt stored secrets. **Never change them after the first start.** |
+| `POSTGRES_PASSWORD`, `LITELLM_MASTER_KEY` | Internal |
+| `BYRGI_AGENT_PUBLIC_URL`, `BYRGI_AGENT_HOSTS` | Address nodes use to reach the control plane |
+| `BYRGI_MCP_CATALOG_URL` | Override the MCP catalog URL, or `off` to disable it |
+
+## Ports
+
+| Port | Service |
+|---|---|
+| 8080 | REST API |
+| 3000 | Dashboard |
+| 4000 | Gateway (`/v1`) |
+| 8443 | Node endpoint (mTLS gRPC) |
+
+## Starting over
+
+Postgres keeps the password it was created with, so delete the data before regenerating credentials:
+
+```bash
+docker compose -f deploy/compose.yaml --env-file deploy/.env down -v
+rm deploy/.env
+```
