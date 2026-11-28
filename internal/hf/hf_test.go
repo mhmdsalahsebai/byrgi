@@ -145,3 +145,71 @@ func TestValidRepo(t *testing.T) {
 		}
 	}
 }
+
+func TestModelScopeInspectAndDownload(t *testing.T) {
+	files := map[string][]byte{"config.json": []byte(`{"a":1}`), "model.safetensors": []byte("weights-weights")}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/models/acme/tiny", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"Code": 200, "Data": map[string]any{"License": "apache-2.0"}}) //nolint:errcheck
+	})
+	mux.HandleFunc("/api/v1/models/acme/tiny/repo/files", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("Revision") != "master" {
+			http.NotFound(w, r)
+			return
+		}
+		var fs []map[string]any
+		date := 100
+		for name, body := range files {
+			sum := sha256.Sum256(body)
+			date++
+			fs = append(fs, map[string]any{"Path": name, "Type": "blob", "Size": len(body), "Sha256": hex.EncodeToString(sum[:]),
+				"Revision": "rev" + strconv.Itoa(date), "CommittedDate": date})
+		}
+		fs = append(fs, map[string]any{"Path": "sub", "Type": "tree"})
+		json.NewEncoder(w).Encode(map[string]any{"Code": 200, "Data": map[string]any{"Files": fs}}) //nolint:errcheck
+	})
+	mux.HandleFunc("/api/v1/models/acme/tiny/repo", func(w http.ResponseWriter, r *http.Request) {
+		body, ok := files[r.URL.Query().Get("FilePath")]
+		if !ok || r.URL.Query().Get("Revision") != "rev102" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(body) //nolint:errcheck
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := NewModelScopeClient("")
+	c.Endpoint = srv.URL
+	info, err := c.Inspect(context.Background(), "acme/tiny", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Commit != "rev102" || info.License != "apache-2.0" || info.NeedsLicenseAck() || len(info.Files) != 2 {
+		t.Fatalf("unexpected info %+v", info)
+	}
+	dir := filepath.Join(t.TempDir(), "m")
+	if err := c.Download(context.Background(), info, dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "model.safetensors")); string(got) != "weights-weights" {
+		t.Fatalf("weights = %q", got)
+	}
+	if _, err := c.Inspect(context.Background(), "acme/tiny", "v2"); err == nil {
+		t.Fatal("unknown revision should fail")
+	}
+}
+
+func TestModelScopeRateLimit(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		w.Write([]byte(`{"Code":10013201001,"Message":"操作过于频繁，请稍后再试!"}`)) //nolint:errcheck
+	}))
+	defer srv.Close()
+	c := NewModelScopeClient("")
+	c.Endpoint = srv.URL
+	_, err := c.Inspect(context.Background(), "acme/tiny", "")
+	if err == nil || !strings.Contains(err.Error(), "rate limiting") {
+		t.Fatal(err)
+	}
+}

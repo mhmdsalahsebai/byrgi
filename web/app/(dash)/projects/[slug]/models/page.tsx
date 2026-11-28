@@ -28,6 +28,7 @@ export default async function ProjectModels({ params, searchParams }: Props) {
         </>}
         actions={<>
           {canChat && <ButtonLink href={`${ctx.base}/playground${ctx.envQuery}`} variant="secondary">Open playground</ButtonLink>}
+          {canDeploy && <ButtonLink href={`/services/new?kind=external&project=${encodeURIComponent(slug)}&env=${encodeURIComponent(ctx.env)}`} variant="secondary">Add hosted model</ButtonLink>}
           {canDeploy && <ButtonLink href={`/services/new?kind=model&project=${encodeURIComponent(slug)}&env=${encodeURIComponent(ctx.env)}`}>Deploy a model</ButtonLink>}
         </>} />
       {!gateway.configured && <Notice>The gateway is not configured, so models are only reachable on their own domains.</Notice>}

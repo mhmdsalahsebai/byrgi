@@ -19,7 +19,7 @@ export default async function ModelsPage() {
           Every running model across projects, registered in the gateway as <code>&lt;project&gt;/&lt;service&gt;</code>
           {gateway.public_url && <> at <code>{gateway.public_url.replace(/\/$/, "")}/v1</code></>}.
         </>}
-        actions={canDeploy && <ButtonLink href="/services/new?kind=model">Deploy a model</ButtonLink>} />
+        actions={canDeploy && <><ButtonLink href="/services/new?kind=external" variant="secondary">Add hosted model</ButtonLink><ButtonLink href="/services/new?kind=model">Deploy a model</ButtonLink></>} />
       {!gateway.configured && <Notice>The gateway is not configured, so models are only reachable on their own domains.</Notice>}
       <ModelsTable models={models} canChat={canChat} canManage={canManage} back="/models" />
     </>

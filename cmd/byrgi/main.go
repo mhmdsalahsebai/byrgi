@@ -111,6 +111,11 @@ func usage() {
   secrets PROJECT [set NAME VALUE|-]   list or set project secrets (- reads stdin)
   deploy app   --project P --server S --name N --image IMG [--port N --domain D --env K=V --secret ENV=SECRET --model M]
   deploy model --project P --server S --name N --repo OWNER/MODEL [--gpus N --domain D --max-model-len N --accept-license --force]
+               weights from elsewhere: --source modelscope --repo OWNER/MODEL | --hf-endpoint https://hf-mirror.com
+               | --source local --local-path DIR | --source s3 --s3-url s3://BUCKET/PREFIX [--s3-endpoint URL
+               --s3-region R --s3-access-key-secret NAME --s3-secret-key-secret NAME]
+  deploy external --project P --name N --provider openai|anthropic|gemini|... --external-model ID
+               [--key-secret NAME --api-base URL]   hosted model through the gateway (no server)
   services [--project P]               list services
   status SERVICE_ID                    show deployments and events
   stop SERVICE_ID | redeploy SERVICE_ID
@@ -381,8 +386,8 @@ func findService(project, name string) (*svc, error) {
 }
 
 func deploy(args []string) error {
-	if len(args) < 1 || (args[0] != "app" && args[0] != "model" && args[0] != "mcp" && args[0] != "agent") {
-		return errors.New("usage: byrgi deploy app|model|mcp|agent [flags]")
+	if len(args) < 1 || (args[0] != "app" && args[0] != "model" && args[0] != "external" && args[0] != "mcp" && args[0] != "agent") {
+		return errors.New("usage: byrgi deploy app|model|external|mcp|agent [flags]")
 	}
 	kind := args[0]
 	fs := flag.NewFlagSet("deploy "+kind, flag.ExitOnError)
@@ -410,6 +415,19 @@ func deploy(args []string) error {
 	hfToken := fs.String("hf-token-secret", "", "project secret holding a Hugging Face token (gated models)")
 	var extra multi
 	fs.Var(&extra, "vllm-arg", "extra vLLM argument (repeatable)")
+	source := fs.String("source", "", "weights source: huggingface (default), modelscope, local or s3")
+	hfEndpoint := fs.String("hf-endpoint", "", "Hugging Face mirror, e.g. https://hf-mirror.com")
+	localPath := fs.String("local-path", "", "source=local: folder under the node's local models directory")
+	s3URL := fs.String("s3-url", "", "source=s3: s3://bucket/prefix holding the model folder")
+	s3Endpoint := fs.String("s3-endpoint", "", "source=s3: S3-compatible endpoint (MinIO, ...); empty = AWS")
+	s3Region := fs.String("s3-region", "", "source=s3: region (default us-east-1)")
+	s3Access := fs.String("s3-access-key-secret", "", "source=s3: project secret with the access key")
+	s3Secret := fs.String("s3-secret-key-secret", "", "source=s3: project secret with the secret key")
+	// external (hosted) model
+	provider := fs.String("provider", "", "hosted provider: openai, anthropic, gemini, mistral, groq, deepseek, xai, together, fireworks, openrouter, openai-compatible")
+	extModel := fs.String("external-model", "", "the provider's model id, e.g. gpt-4.1-mini")
+	keySecret := fs.String("key-secret", "", "project secret holding the provider API key")
+	apiBase := fs.String("api-base", "", "provider base URL (required for openai-compatible)")
 	// mcp gateway
 	blockNet := fs.Bool("block-network", false, "MCP servers may only reach the hosts their catalog entry allows")
 	// agent
@@ -461,13 +479,22 @@ func deploy(args []string) error {
 		}
 		body["agent"] = map[string]any{"image": *img, "model": *agentModel, "mcp": *mcpGW, "instruction": *instruction,
 			"description": *description, "tools": tools, "max_iterations": *maxIter, "tool_approval": *approval, "domain": *domain}
+	} else if kind == "external" {
+		body["external"] = map[string]any{"provider": *provider, "model": *extModel, "key_secret": *keySecret, "api_base": *apiBase}
 	} else {
 		if *cpu {
 			*gpus = 0
 		}
-		body["vllm"] = map[string]any{"hf_repo": *repo, "revision": *revision, "gpu_count": *gpus, "cpu": *cpu, "domain": *domain,
+		v := map[string]any{"source": *source, "hf_repo": *repo, "revision": *revision, "hf_endpoint": *hfEndpoint,
+			"local_path": *localPath, "gpu_count": *gpus, "cpu": *cpu, "domain": *domain,
 			"max_model_len": *maxLen, "gpu_memory_utilization": *util, "license_ack": *accept,
 			"hf_token_secret": *hfToken, "extra_args": extra}
+		if *s3URL != "" {
+			v["source"] = "s3"
+			v["s3"] = map[string]any{"url": *s3URL, "endpoint": *s3Endpoint, "region": *s3Region,
+				"access_key_secret": *s3Access, "secret_key_secret": *s3Secret}
+		}
+		body["vllm"] = v
 	}
 
 	existing, err := findService(*project, *name)
@@ -483,6 +510,9 @@ func deploy(args []string) error {
 		if err == nil {
 			out["service_id"] = existing.ID
 		}
+	} else if kind == "external" {
+		body["project"], body["name"] = *project, *name
+		err = call("POST", "/api/v1/services", body, &out)
 	} else {
 		if *server == "" {
 			return errors.New("--server is required for a new service")
@@ -502,6 +532,10 @@ func deploy(args []string) error {
 		return err
 	}
 	fmt.Println("service:   ", out["service_id"])
+	if kind == "external" {
+		fmt.Println("hosted model added; the gateway registers it within a few seconds (byrgi status", out["service_id"].(string)+")")
+		return nil
+	}
 	fmt.Println("deployment:", out["deployment_id"])
 	if k, ok := out["api_key"]; ok {
 		fmt.Println("api key:   ", k, "(shown once; stored as secret", out["api_key_secret"].(string)+")")

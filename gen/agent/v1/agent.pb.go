@@ -1624,7 +1624,11 @@ type VllmSpec struct {
 	MaxModelLen          int32                  `protobuf:"varint,9,opt,name=max_model_len,json=maxModelLen,proto3" json:"max_model_len,omitempty"`
 	GpuMemoryUtilization float64                `protobuf:"fixed64,10,opt,name=gpu_memory_utilization,json=gpuMemoryUtilization,proto3" json:"gpu_memory_utilization,omitempty"`
 	ExtraArgs            []string               `protobuf:"bytes,11,rep,name=extra_args,json=extraArgs,proto3" json:"extra_args,omitempty"`
-	Cpu                  bool                   `protobuf:"varint,12,opt,name=cpu,proto3" json:"cpu,omitempty"` // run on CPU (vLLM CPU image, no GPUs claimed)
+	Cpu                  bool                   `protobuf:"varint,12,opt,name=cpu,proto3" json:"cpu,omitempty"`                                // run on CPU (vLLM CPU image, no GPUs claimed)
+	Source               string                 `protobuf:"bytes,13,opt,name=source,proto3" json:"source,omitempty"`                           // huggingface (default) | modelscope | local | s3
+	HfEndpoint           string                 `protobuf:"bytes,14,opt,name=hf_endpoint,json=hfEndpoint,proto3" json:"hf_endpoint,omitempty"` // HF-compatible mirror for this model (overrides the agent's --hf-endpoint)
+	LocalPath            string                 `protobuf:"bytes,15,opt,name=local_path,json=localPath,proto3" json:"local_path,omitempty"`    // source=local: folder under the agent's local models directory
+	S3                   *S3Source              `protobuf:"bytes,16,opt,name=s3,proto3" json:"s3,omitempty"`                                   // source=s3
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -1743,6 +1747,111 @@ func (x *VllmSpec) GetCpu() bool {
 	return false
 }
 
+func (x *VllmSpec) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *VllmSpec) GetHfEndpoint() string {
+	if x != nil {
+		return x.HfEndpoint
+	}
+	return ""
+}
+
+func (x *VllmSpec) GetLocalPath() string {
+	if x != nil {
+		return x.LocalPath
+	}
+	return ""
+}
+
+func (x *VllmSpec) GetS3() *S3Source {
+	if x != nil {
+		return x.S3
+	}
+	return nil
+}
+
+// S3Source is a bucket prefix with a model folder; keys are resolved secrets.
+type S3Source struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`           // s3://bucket/prefix
+	Endpoint      string                 `protobuf:"bytes,2,opt,name=endpoint,proto3" json:"endpoint,omitempty"` // empty = AWS
+	Region        string                 `protobuf:"bytes,3,opt,name=region,proto3" json:"region,omitempty"`
+	AccessKey     string                 `protobuf:"bytes,4,opt,name=access_key,json=accessKey,proto3" json:"access_key,omitempty"` // empty = anonymous
+	SecretKey     string                 `protobuf:"bytes,5,opt,name=secret_key,json=secretKey,proto3" json:"secret_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *S3Source) Reset() {
+	*x = S3Source{}
+	mi := &file_agent_v1_agent_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *S3Source) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*S3Source) ProtoMessage() {}
+
+func (x *S3Source) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use S3Source.ProtoReflect.Descriptor instead.
+func (*S3Source) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *S3Source) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *S3Source) GetEndpoint() string {
+	if x != nil {
+		return x.Endpoint
+	}
+	return ""
+}
+
+func (x *S3Source) GetRegion() string {
+	if x != nil {
+		return x.Region
+	}
+	return ""
+}
+
+func (x *S3Source) GetAccessKey() string {
+	if x != nil {
+		return x.AccessKey
+	}
+	return ""
+}
+
+func (x *S3Source) GetSecretKey() string {
+	if x != nil {
+		return x.SecretKey
+	}
+	return ""
+}
+
 // Docker MCP Gateway for one project environment. It runs every allowed MCP
 // server as its own short-lived container (so it needs the Docker socket)
 // and exposes only the allowed tools over streamable HTTP on :8811/mcp.
@@ -1759,7 +1868,7 @@ type McpGatewaySpec struct {
 
 func (x *McpGatewaySpec) Reset() {
 	*x = McpGatewaySpec{}
-	mi := &file_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_agent_v1_agent_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1771,7 +1880,7 @@ func (x *McpGatewaySpec) String() string {
 func (*McpGatewaySpec) ProtoMessage() {}
 
 func (x *McpGatewaySpec) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_agent_v1_agent_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1784,7 +1893,7 @@ func (x *McpGatewaySpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use McpGatewaySpec.ProtoReflect.Descriptor instead.
 func (*McpGatewaySpec) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *McpGatewaySpec) GetImage() string {
@@ -1833,7 +1942,7 @@ type McpServer struct {
 
 func (x *McpServer) Reset() {
 	*x = McpServer{}
-	mi := &file_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_agent_v1_agent_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1845,7 +1954,7 @@ func (x *McpServer) String() string {
 func (*McpServer) ProtoMessage() {}
 
 func (x *McpServer) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_agent_v1_agent_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1858,7 +1967,7 @@ func (x *McpServer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use McpServer.ProtoReflect.Descriptor instead.
 func (*McpServer) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{19}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *McpServer) GetName() string {
@@ -1896,7 +2005,7 @@ type CagentSpec struct {
 
 func (x *CagentSpec) Reset() {
 	*x = CagentSpec{}
-	mi := &file_agent_v1_agent_proto_msgTypes[20]
+	mi := &file_agent_v1_agent_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1908,7 +2017,7 @@ func (x *CagentSpec) String() string {
 func (*CagentSpec) ProtoMessage() {}
 
 func (x *CagentSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[20]
+	mi := &file_agent_v1_agent_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1921,7 +2030,7 @@ func (x *CagentSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CagentSpec.ProtoReflect.Descriptor instead.
 func (*CagentSpec) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{20}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CagentSpec) GetImage() string {
@@ -2078,7 +2187,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"9\n" +
 	"\vVolumeMount\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
-	"\x06target\x18\x02 \x01(\tR\x06target\"\xf5\x02\n" +
+	"\x06target\x18\x02 \x01(\tR\x06target\"\xf7\x03\n" +
 	"\bVllmSpec\x12\x17\n" +
 	"\ahf_repo\x18\x01 \x01(\tR\x06hfRepo\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12\x1b\n" +
@@ -2093,7 +2202,21 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	" \x01(\x01R\x14gpuMemoryUtilization\x12\x1d\n" +
 	"\n" +
 	"extra_args\x18\v \x03(\tR\textraArgs\x12\x10\n" +
-	"\x03cpu\x18\f \x01(\bR\x03cpu\"\xa2\x02\n" +
+	"\x03cpu\x18\f \x01(\bR\x03cpu\x12\x16\n" +
+	"\x06source\x18\r \x01(\tR\x06source\x12\x1f\n" +
+	"\vhf_endpoint\x18\x0e \x01(\tR\n" +
+	"hfEndpoint\x12\x1d\n" +
+	"\n" +
+	"local_path\x18\x0f \x01(\tR\tlocalPath\x12(\n" +
+	"\x02s3\x18\x10 \x01(\v2\x18.byrgi.agent.v1.S3SourceR\x02s3\"\x8e\x01\n" +
+	"\bS3Source\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\x12\x1a\n" +
+	"\bendpoint\x18\x02 \x01(\tR\bendpoint\x12\x16\n" +
+	"\x06region\x18\x03 \x01(\tR\x06region\x12\x1d\n" +
+	"\n" +
+	"access_key\x18\x04 \x01(\tR\taccessKey\x12\x1d\n" +
+	"\n" +
+	"secret_key\x18\x05 \x01(\tR\tsecretKey\"\xa2\x02\n" +
 	"\x0eMcpGatewaySpec\x12\x14\n" +
 	"\x05image\x18\x01 \x01(\tR\x05image\x123\n" +
 	"\aservers\x18\x02 \x03(\v2\x19.byrgi.agent.v1.McpServerR\aservers\x12\x1d\n" +
@@ -2160,7 +2283,7 @@ func file_agent_v1_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_agent_v1_agent_proto_goTypes = []any{
 	(DeploymentPhase)(0),      // 0: byrgi.agent.v1.DeploymentPhase
 	(FailureReason)(0),        // 1: byrgi.agent.v1.FailureReason
@@ -2182,13 +2305,14 @@ var file_agent_v1_agent_proto_goTypes = []any{
 	(*AppSpec)(nil),           // 17: byrgi.agent.v1.AppSpec
 	(*VolumeMount)(nil),       // 18: byrgi.agent.v1.VolumeMount
 	(*VllmSpec)(nil),          // 19: byrgi.agent.v1.VllmSpec
-	(*McpGatewaySpec)(nil),    // 20: byrgi.agent.v1.McpGatewaySpec
-	(*McpServer)(nil),         // 21: byrgi.agent.v1.McpServer
-	(*CagentSpec)(nil),        // 22: byrgi.agent.v1.CagentSpec
-	nil,                       // 23: byrgi.agent.v1.AppSpec.EnvEntry
-	nil,                       // 24: byrgi.agent.v1.McpGatewaySpec.SecretsEntry
-	nil,                       // 25: byrgi.agent.v1.McpServer.ConfigEntry
-	nil,                       // 26: byrgi.agent.v1.CagentSpec.EnvEntry
+	(*S3Source)(nil),          // 20: byrgi.agent.v1.S3Source
+	(*McpGatewaySpec)(nil),    // 21: byrgi.agent.v1.McpGatewaySpec
+	(*McpServer)(nil),         // 22: byrgi.agent.v1.McpServer
+	(*CagentSpec)(nil),        // 23: byrgi.agent.v1.CagentSpec
+	nil,                       // 24: byrgi.agent.v1.AppSpec.EnvEntry
+	nil,                       // 25: byrgi.agent.v1.McpGatewaySpec.SecretsEntry
+	nil,                       // 26: byrgi.agent.v1.McpServer.ConfigEntry
+	nil,                       // 27: byrgi.agent.v1.CagentSpec.EnvEntry
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
 	4,  // 0: byrgi.agent.v1.AgentMessage.hello:type_name -> byrgi.agent.v1.Hello
@@ -2209,21 +2333,22 @@ var file_agent_v1_agent_proto_depIdxs = []int32{
 	13, // 15: byrgi.agent.v1.ControlMessage.purge_cache:type_name -> byrgi.agent.v1.PurgeCacheCommand
 	17, // 16: byrgi.agent.v1.DeployCommand.app:type_name -> byrgi.agent.v1.AppSpec
 	19, // 17: byrgi.agent.v1.DeployCommand.vllm:type_name -> byrgi.agent.v1.VllmSpec
-	20, // 18: byrgi.agent.v1.DeployCommand.mcp_gateway:type_name -> byrgi.agent.v1.McpGatewaySpec
-	22, // 19: byrgi.agent.v1.DeployCommand.cagent:type_name -> byrgi.agent.v1.CagentSpec
-	23, // 20: byrgi.agent.v1.AppSpec.env:type_name -> byrgi.agent.v1.AppSpec.EnvEntry
+	21, // 18: byrgi.agent.v1.DeployCommand.mcp_gateway:type_name -> byrgi.agent.v1.McpGatewaySpec
+	23, // 19: byrgi.agent.v1.DeployCommand.cagent:type_name -> byrgi.agent.v1.CagentSpec
+	24, // 20: byrgi.agent.v1.AppSpec.env:type_name -> byrgi.agent.v1.AppSpec.EnvEntry
 	18, // 21: byrgi.agent.v1.AppSpec.volumes:type_name -> byrgi.agent.v1.VolumeMount
-	21, // 22: byrgi.agent.v1.McpGatewaySpec.servers:type_name -> byrgi.agent.v1.McpServer
-	24, // 23: byrgi.agent.v1.McpGatewaySpec.secrets:type_name -> byrgi.agent.v1.McpGatewaySpec.SecretsEntry
-	25, // 24: byrgi.agent.v1.McpServer.config:type_name -> byrgi.agent.v1.McpServer.ConfigEntry
-	26, // 25: byrgi.agent.v1.CagentSpec.env:type_name -> byrgi.agent.v1.CagentSpec.EnvEntry
-	2,  // 26: byrgi.agent.v1.AgentService.Connect:input_type -> byrgi.agent.v1.AgentMessage
-	12, // 27: byrgi.agent.v1.AgentService.Connect:output_type -> byrgi.agent.v1.ControlMessage
-	27, // [27:28] is the sub-list for method output_type
-	26, // [26:27] is the sub-list for method input_type
-	26, // [26:26] is the sub-list for extension type_name
-	26, // [26:26] is the sub-list for extension extendee
-	0,  // [0:26] is the sub-list for field type_name
+	20, // 22: byrgi.agent.v1.VllmSpec.s3:type_name -> byrgi.agent.v1.S3Source
+	22, // 23: byrgi.agent.v1.McpGatewaySpec.servers:type_name -> byrgi.agent.v1.McpServer
+	25, // 24: byrgi.agent.v1.McpGatewaySpec.secrets:type_name -> byrgi.agent.v1.McpGatewaySpec.SecretsEntry
+	26, // 25: byrgi.agent.v1.McpServer.config:type_name -> byrgi.agent.v1.McpServer.ConfigEntry
+	27, // 26: byrgi.agent.v1.CagentSpec.env:type_name -> byrgi.agent.v1.CagentSpec.EnvEntry
+	2,  // 27: byrgi.agent.v1.AgentService.Connect:input_type -> byrgi.agent.v1.AgentMessage
+	12, // 28: byrgi.agent.v1.AgentService.Connect:output_type -> byrgi.agent.v1.ControlMessage
+	28, // [28:29] is the sub-list for method output_type
+	27, // [27:28] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -2257,7 +2382,7 @@ func file_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_agent_proto_rawDesc), len(file_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   25,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -50,6 +50,8 @@ func main() {
 		data := fs.String("data-dir", "/var/lib/byrgi", "data directory (model cache lives in <data-dir>/models)")
 		resolver := fs.String("tls-resolver", os.Getenv("BYRGI_TLS_RESOLVER"), "Traefik cert resolver for public domains (empty = default cert)")
 		hfEndpoint := fs.String("hf-endpoint", os.Getenv("BYRGI_HF_ENDPOINT"), "Hugging Face endpoint override (mirror)")
+		localModels := fs.String("local-models-dir", os.Getenv("BYRGI_LOCAL_MODELS_DIR"),
+			"folder with model folders usable as source=local (default <data-dir>/local-models)")
 		gateway := fs.String("gateway-container", os.Getenv("BYRGI_GATEWAY_CONTAINER"),
 			"control plane LiteLLM container on this Docker host (e.g. byrgi-litellm-1); lets the gateway reach models without a domain")
 		fs.Parse(os.Args[2:]) //nolint:errcheck
@@ -65,11 +67,18 @@ func main() {
 			log.Error("model cache", "err", err)
 			os.Exit(1)
 		}
+		if *localModels == "" {
+			*localModels = filepath.Join(*data, "local-models")
+		}
+		if err := os.MkdirAll(*localModels, 0o755); err != nil {
+			log.Error("local models dir", "err", err)
+			os.Exit(1)
+		}
 		a := &agent.Agent{
 			ConfigDir: *dir, DataDir: *data, Version: version, Docker: dock, Log: log,
 			Drivers: []drivers.Driver{
 				&drivers.App{Docker: dock},
-				&drivers.VLLM{Docker: dock, CacheDir: cache, HFEndpoint: *hfEndpoint},
+				&drivers.VLLM{Docker: dock, CacheDir: cache, LocalDir: *localModels, HFEndpoint: *hfEndpoint},
 				&drivers.MCPGateway{Docker: dock},
 				&drivers.Cagent{Docker: dock},
 			},

@@ -45,6 +45,24 @@ Behaviour worth knowing:
   secret) is removed once the node confirms. Deleting a model that an app lists in `models` is refused.
 - **Model cache**: agents report cached revisions (size, verified, in use) with each heartbeat. Purging is refused while a
   container mounts the revision or any deploy is in progress on that node.
+- **Model sources** (`vllm.source`):
+  - `huggingface` (default): pinned to a commit, every file checksum-verified. `hf_endpoint` points one model at an
+    HF-compatible mirror (e.g. `https://hf-mirror.com`); the agent's `--hf-endpoint` sets a node-wide default.
+  - `modelscope`: same pinning and SHA-256 checks against modelscope.cn (default revision `master`). Its anonymous API
+    is rate limited; a ModelScope token (`hf_token_secret`) helps.
+  - `local`: `local_path` is a folder in Hugging Face layout under the agent's `--local-models-dir`
+    (default `<data-dir>/local-models`), mounted read-only. Paths with `..`, absolute paths and symlinks leading
+    outside that directory are refused. License, VRAM and disk are not checked for local or S3 weights.
+  - `s3`: `s3.url` (`s3://bucket/prefix`), optional `endpoint` (MinIO and other S3-compatible stores use path-style
+    URLs), `region`, and project secrets for the keys (none = public bucket). The node mirrors the prefix into its model
+    cache (listed as `s3.<bucket>/<prefix>`), resumes partial files, checks sizes and single-part MD5 ETags, and
+    downloads again only when the listing (keys, sizes, ETags) changes.
+- **Hosted models** (`external`: `provider`, `model`, `key_secret`, optional `api_base`): OpenAI, Anthropic, Gemini,
+  Mistral, Groq, DeepSeek, xAI, Together, Fireworks, OpenRouter or any OpenAI-compatible API. Nothing runs on a node and
+  no server is chosen; the reconciler registers them in LiteLLM with the provider key from the project secret, so
+  project API keys, limits, budgets and usage apply as for self-hosted models. The key secret belongs to you and is
+  kept when the model is deleted. Apps and agents cannot wire a hosted model in directly yet; they call it through the
+  gateway with a project API key.
 
 ## Gateway
 

@@ -142,19 +142,31 @@ export async function deploy(_: FormState, formData: FormData): Promise<FormStat
     server_id: formData.get("server_id"),
     force: formData.get("force") === "on",
   };
+  const str = (k: string) => String(formData.get(k) ?? "").trim();
   if (kind === "model") {
+    const source = str("source") || "huggingface";
     body.vllm = {
-      hf_repo: String(formData.get("hf_repo") ?? "").trim(),
-      revision: String(formData.get("revision") ?? "").trim(),
+      source,
+      hf_repo: source === "huggingface" || source === "modelscope" ? str("hf_repo") : undefined,
+      revision: str("revision"),
+      hf_endpoint: source === "huggingface" ? str("hf_endpoint") : undefined,
+      local_path: source === "local" ? str("local_path") : undefined,
+      s3: source === "s3" ? {
+        url: str("s3_url"), endpoint: str("s3_endpoint"), region: str("s3_region"),
+        access_key_secret: str("s3_access_key_secret"), secret_key_secret: str("s3_secret_key_secret"),
+      } : undefined,
       cpu: formData.get("cpu") === "on",
       gpu_count: formData.get("cpu") === "on" ? 0 : num("gpu_count") || 1,
-      domain: String(formData.get("domain") ?? "").trim(),
+      domain: str("domain"),
       max_model_len: num("max_model_len"),
       gpu_memory_utilization: num("gpu_memory_utilization"),
-      hf_token_secret: String(formData.get("hf_token_secret") ?? "").trim(),
+      hf_token_secret: str("hf_token_secret"),
       license_ack: formData.get("license_ack") === "on",
       extra_args: lines(formData.get("extra_args")),
     };
+  } else if (kind === "external") {
+    delete body.server_id;
+    body.external = { provider: str("provider"), model: str("external_model"), key_secret: str("key_secret"), api_base: str("api_base") };
   } else if (kind === "mcp") {
     body.mcp = { block_network: formData.get("block_network") === "on" };
   } else if (kind === "agent") {

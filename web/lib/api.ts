@@ -77,6 +77,9 @@ export type Service = {
   deployments?: Deployment[];
 };
 
+/** A hosted model provider the gateway can call. */
+export type Provider = { id: string; label: string; key_secret: string; needs_base: boolean; needs_key: boolean; example_model: string };
+
 export type GatewayStatus = "registered" | "unreachable" | "error" | "pending" | "disabled";
 export type Gateway = { configured: boolean; healthy?: boolean; error?: string; public_url: string; usage_tracking: boolean };
 
@@ -126,6 +129,11 @@ export type ManagedModel = {
   server_status: "pending" | "online" | "offline";
   hf_repo: string;
   revision: string;
+  /** huggingface | modelscope | local | s3 | external */
+  source: string;
+  /** Human label: repo, s3://..., local:..., or "Provider · model". */
+  weights: string;
+  provider: string;
   status: string;
   commit: string;
   license: string;

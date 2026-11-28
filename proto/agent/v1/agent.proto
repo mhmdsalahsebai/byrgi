@@ -212,6 +212,19 @@ message VllmSpec {
   double gpu_memory_utilization = 10;
   repeated string extra_args = 11;
   bool cpu = 12;                   // run on CPU (vLLM CPU image, no GPUs claimed)
+  string source = 13;              // huggingface (default) | modelscope | local | s3
+  string hf_endpoint = 14;         // HF-compatible mirror for this model (overrides the agent's --hf-endpoint)
+  string local_path = 15;          // source=local: folder under the agent's local models directory
+  S3Source s3 = 16;                // source=s3
+}
+
+// S3Source is a bucket prefix with a model folder; keys are resolved secrets.
+message S3Source {
+  string url = 1;                  // s3://bucket/prefix
+  string endpoint = 2;             // empty = AWS
+  string region = 3;
+  string access_key = 4;           // empty = anonymous
+  string secret_key = 5;
 }
 
 // Docker MCP Gateway for one project environment. It runs every allowed MCP

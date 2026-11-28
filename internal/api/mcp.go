@@ -116,14 +116,17 @@ func (a *API) prepareAgent(ctx context.Context, envID, serverID string, ag *spec
 		return nil, errf(400, "%v", err)
 	}
 	check := func(kind, name string) error {
-		var server string
-		err := a.DB.QueryRow(ctx, `SELECT server_id FROM services WHERE environment_id = $1 AND name = $2 AND kind = $3 AND deleted_at IS NULL`,
-			envID, name, kind).Scan(&server)
+		var server, driver string
+		err := a.DB.QueryRow(ctx, `SELECT COALESCE(server_id::text, ''), driver FROM services WHERE environment_id = $1 AND name = $2 AND kind = $3 AND deleted_at IS NULL`,
+			envID, name, kind).Scan(&server, &driver)
 		if errors.Is(err, pgx.ErrNoRows) {
 			what := map[string]string{"model": "model service", "mcp": "MCP gateway"}[kind]
 			return errf(400, "%s %q not found in this environment", what, name)
 		} else if err != nil {
 			return err
+		}
+		if driver == DriverExternal {
+			return errf(400, "%q is a hosted model; agents can only use models served by vLLM on the same server for now", name)
 		}
 		if server != serverID {
 			return errf(400, "%q runs on another server; agents must run on the same server as their model and MCP gateway", name)
@@ -148,7 +151,7 @@ func (a *API) prepareAgent(ctx context.Context, envID, serverID string, ag *spec
 func (a *API) gatewayService(ctx context.Context, id string) (envID, serverID, name string, g *spec.MCPGateway, err error) {
 	var raw []byte
 	err = a.DB.QueryRow(ctx, `
-		SELECT s.environment_id, s.server_id, p.slug || '/' || e.name || '/' || s.name,
+		SELECT s.environment_id, COALESCE(s.server_id::text, ''), p.slug || '/' || e.name || '/' || s.name,
 		       (SELECT spec FROM releases WHERE service_id = s.id ORDER BY version DESC LIMIT 1)
 		FROM services s JOIN environments e ON e.id = s.environment_id JOIN projects p ON p.id = e.project_id
 		WHERE s.id::text = $1 AND s.kind = 'mcp' AND s.deleted_at IS NULL`, id).Scan(&envID, &serverID, &name, &raw)

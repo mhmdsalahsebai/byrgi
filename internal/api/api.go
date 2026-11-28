@@ -77,6 +77,7 @@ func (a *API) Handler() http.Handler {
 
 	h("GET /api/v1/models/inspect", a.inspectModel)
 	h("GET /api/v1/models", a.listModels)
+	h("GET /api/v1/models/providers", a.listProviders)
 
 	h("GET /api/v1/gateway", a.getGateway)
 	h("GET /api/v1/projects/{slug}/api-keys", a.listAPIKeys)

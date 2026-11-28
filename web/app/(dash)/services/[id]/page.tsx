@@ -4,6 +4,7 @@ import {
   Badge, Button, ButtonLink, Card, CodeBlock, DataList, EmptyRow, Hidden, Notice, PageHeader, Progress, Table, Td, Th, THead, Tr, ago,
 } from "@/components/ui";
 import AutoRefresh from "@/components/AutoRefresh";
+import { modelSourceLabel } from "@/components/ServicesTable";
 import { can } from "@/lib/authz";
 import { removeMcpServer, serviceAction } from "../../actions";
 
@@ -22,8 +23,9 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
   ]);
   const latest = svc.deployments?.[0];
   const detail = latest ? await api<Deployment>(`/api/v1/deployments/${latest.id}`) : undefined;
+  const hosted = svc.driver === "model.external";
   const busy = (svc.deployments?.some((d) => ACTIVE.includes(d.phase)) ?? false) || svc.status === "deleting" ||
-    (svc.status === "running" && svc.gateway?.status === "pending");
+    ((svc.status === "running" || hosted) && svc.gateway?.status === "pending");
   const gw = svc.gateway;
   const spec = svc.spec as Record<string, unknown>;
   const port = { model: 8000, mcp: 8811, agent: 8080 }[svc.kind as string] ?? (spec.port || "?");
@@ -34,7 +36,7 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
         .filter((e) => e.details.gateway === svc.name && e.details.environment === svc.environment).slice(0, 50)
     : [];
   const subtitle = {
-    model: `vLLM · ${spec.hf_repo}`,
+    model: hosted ? `hosted model · ${modelSourceLabel(svc)}` : `vLLM · ${modelSourceLabel(svc)}`,
     mcp: `MCP gateway · ${(spec as McpSpec).servers?.length ?? 0} server(s) · ${spec.image}`,
     agent: `agent · model ${spec.model}${spec.mcp ? ` · tools from ${spec.mcp}` : ""} · ${spec.image}`,
   }[svc.kind as string] ?? String(spec.image);
@@ -45,10 +47,10 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
       <PageHeader title={svc.name} badge={<Badge status={svc.status} />}
         description={<>
           <Link href={`/projects/${encodeURIComponent(svc.project)}${svc.environment !== "production" ? `?env=${encodeURIComponent(svc.environment)}` : ""}`}>{svc.project}/{svc.environment}</Link>
-          {` · ${subtitle} · on ${svc.server_name}`}
+          {` · ${subtitle}${svc.server_name ? ` · on ${svc.server_name}` : ""}`}
         </>}
         actions={svc.status === "deleting" ? (
-          <span className="text-fg-muted">Deleting: waiting for the server to stop it</span>
+          <span className="text-fg-muted">{hosted ? "Deleting" : "Deleting: waiting for the server to stop it"}</span>
         ) : (
           <>
             {canChat && svc.kind === "model" && gw?.status === "registered" && (
@@ -56,14 +58,18 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
             )}
             {canManage && (
               <>
-                <form action={serviceAction}>
-                  <Hidden name="id" value={svc.id} />
-                  <Button name="action" value="redeploy" variant="secondary">Redeploy</Button>
-                </form>
-                <form action={serviceAction}>
-                  <Hidden name="id" value={svc.id} />
-                  <Button name="action" value="stop" variant="secondary">Stop</Button>
-                </form>
+                {!hosted && (
+                  <>
+                    <form action={serviceAction}>
+                      <Hidden name="id" value={svc.id} />
+                      <Button name="action" value="redeploy" variant="secondary">Redeploy</Button>
+                    </form>
+                    <form action={serviceAction}>
+                      <Hidden name="id" value={svc.id} />
+                      <Button name="action" value="stop" variant="secondary">Stop</Button>
+                    </form>
+                  </>
+                )}
                 <form action={serviceAction}>
                   <Hidden name="id" value={svc.id} />
                   <Hidden name="back" value={`/projects/${encodeURIComponent(svc.project)}/services${svc.environment !== "production" ? `?env=${encodeURIComponent(svc.environment)}` : ""}`} />
@@ -84,7 +90,7 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
                 { label: "Model name", value: <code>{gw.model}</code> },
                 { label: "Base URL", value: <code>{gw.base_url || "set BYRGI_GATEWAY_PUBLIC_URL"}</code> },
               ]} />
-              {gw.status === "pending" && <p className="text-fg-muted">Registered once a deployment is running.</p>}
+              {gw.status === "pending" && <p className="text-fg-muted">{hosted ? "The gateway registers it within a few seconds." : "Registered once a deployment is running."}</p>}
               {gw.error && <Notice tone="danger" className="mb-0">{gw.error}</Notice>}
               <div>
                 <Label>Call it with a project API key (create one on the project&apos;s <Link href={`/projects/${encodeURIComponent(svc.project)}/keys`}>API keys</Link> page)</Label>
@@ -97,7 +103,17 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
         </Card>
       )}
 
-      <Card title="Endpoints">
+      {hosted && (
+        <Card title="Provider">
+          <DataList items={[
+            { label: "Provider model", value: <code>{String(spec.model)}</code> },
+            { label: "API key", value: spec.key_secret ? <>project secret <code>{String(spec.key_secret)}</code></> : <span className="text-fg-muted">none</span> },
+            { label: "Base URL", value: spec.api_base ? <code>{String(spec.api_base)}</code> : <span className="text-fg-muted">provider default</span> },
+          ]} />
+        </Card>
+      )}
+
+      {!hosted && <Card title="Endpoints">
         <DataList items={[
           { label: "Public", value: svc.endpoint ? <code>{svc.endpoint}</code> : <span className="text-fg-muted">none (no domain set)</span> },
           { label: "Inside the project network", value: <code>{`http://${internalHost}${internalPath}`}</code> },
@@ -110,7 +126,7 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
   -d '{"model":"${spec.served_model_name}","messages":[{"role":"user","content":"Hello"}]}'`}</CodeBlock>
           </div>
         )}
-      </Card>
+      </Card>}
 
       {svc.kind === "mcp" && <McpCard svc={svc} spec={spec as McpSpec} calls={toolCalls} canAllow={canAllow} />}
       {svc.kind === "agent" && <AgentCard svc={svc} spec={spec as AgentSpec} />}

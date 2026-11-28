@@ -95,10 +95,14 @@ func (c *Client) Health(ctx context.Context) error {
 type Model struct {
 	ID      string // model_info.id; Byrgi uses the service ID
 	Name    string // public model name clients send, e.g. demo/llm
-	APIBase string // upstream OpenAI-compatible base URL, e.g. https://llm.example.com/v1
-	APIKey  string // upstream key (the vLLM --api-key)
+	APIBase string // upstream base URL, e.g. https://llm.example.com/v1; empty = the provider's default
+	APIKey  string // upstream key (the vLLM --api-key, or a provider key)
 	Served  string // model name the upstream expects
-	Hash    string // Byrgi config hash, stored in model_info to detect drift
+	// Upstream is the full LiteLLM model string for hosted providers, e.g.
+	// "anthropic/claude-sonnet-5-5". Empty means an OpenAI-compatible
+	// upstream serving Served (vLLM).
+	Upstream string
+	Hash     string // Byrgi config hash, stored in model_info to detect drift
 }
 
 type modelInfo struct {
@@ -109,14 +113,20 @@ type modelInfo struct {
 
 // AddModel registers m. LiteLLM must run with STORE_MODEL_IN_DB=True.
 func (c *Client) AddModel(ctx context.Context, m Model) error {
+	params := map[string]any{"model": "openai/" + m.Served} // vLLM speaks the OpenAI API
+	if m.Upstream != "" {
+		params["model"] = m.Upstream
+	}
+	if m.APIBase != "" {
+		params["api_base"] = m.APIBase
+	}
+	if m.APIKey != "" {
+		params["api_key"] = m.APIKey
+	}
 	return c.do(ctx, http.MethodPost, "/model/new", map[string]any{
-		"model_name": m.Name,
-		"litellm_params": map[string]any{
-			"model":    "openai/" + m.Served, // vLLM speaks the OpenAI API
-			"api_base": m.APIBase,
-			"api_key":  m.APIKey,
-		},
-		"model_info": modelInfo{ID: m.ID, Byrgi: true, ByrgiHash: m.Hash},
+		"model_name":     m.Name,
+		"litellm_params": params,
+		"model_info":     modelInfo{ID: m.ID, Byrgi: true, ByrgiHash: m.Hash},
 	}, nil)
 }
 

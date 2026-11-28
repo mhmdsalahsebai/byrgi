@@ -17,10 +17,10 @@ import (
 )
 
 type serviceIn struct {
-	Project     string     `json:"project"`
-	Environment string     `json:"environment,omitempty"`
-	Name        string     `json:"name"`
-	ServerID    string     `json:"server_id"`
+	Project     string `json:"project"`
+	Environment string `json:"environment,omitempty"`
+	Name        string `json:"name"`
+	ServerID    string `json:"server_id,omitempty"` // not used by hosted (external) models
 	specIn
 	// Force skips the VRAM fit check (the license check cannot be skipped).
 	Force bool `json:"force,omitempty"`
@@ -33,11 +33,16 @@ type releaseIn struct {
 
 // specIn holds exactly one workload spec.
 type specIn struct {
-	App   *spec.App        `json:"app,omitempty"`
-	VLLM  *spec.VLLM       `json:"vllm,omitempty"`
-	MCP   *spec.MCPGateway `json:"mcp,omitempty"`
-	Agent *spec.Agent      `json:"agent,omitempty"`
+	App      *spec.App        `json:"app,omitempty"`
+	VLLM     *spec.VLLM       `json:"vllm,omitempty"`
+	External *spec.External   `json:"external,omitempty"`
+	MCP      *spec.MCPGateway `json:"mcp,omitempty"`
+	Agent    *spec.Agent      `json:"agent,omitempty"`
 }
+
+// DriverExternal is a hosted model served by the gateway; it has no server
+// and no deployments.
+const DriverExternal = "model.external"
 
 // kind returns the service kind and driver, or "" unless exactly one spec is set.
 func (s *specIn) kind() (kind, driver string) {
@@ -47,6 +52,9 @@ func (s *specIn) kind() (kind, driver string) {
 	}
 	if s.VLLM != nil {
 		n, kind, driver = n+1, "model", "model.vllm"
+	}
+	if s.External != nil {
+		n, kind, driver = n+1, "model", DriverExternal
 	}
 	if s.MCP != nil {
 		n, kind, driver = n+1, "mcp", "mcp.gateway"
@@ -119,14 +127,16 @@ type gatewayInfo struct {
 }
 
 const serviceSelect = `
-	SELECT s.id, p.slug, e.name, s.name, s.kind, s.driver, s.server_id, sv.name, s.created_at,
+	SELECT s.id, p.slug, e.name, s.name, s.kind, s.driver, COALESCE(s.server_id::text, ''), COALESCE(sv.name, ''), s.created_at,
 	       COALESCE((SELECT r.spec FROM releases r WHERE r.service_id = s.id ORDER BY r.version DESC LIMIT 1), '{}'),
-	       CASE WHEN s.deleted_at IS NOT NULL THEN 'deleting' ELSE
-	         COALESCE((SELECT d.phase FROM deployments d WHERE d.service_id = s.id ORDER BY d.created_at DESC LIMIT 1), 'none') END
+	       CASE WHEN s.deleted_at IS NOT NULL THEN 'deleting'
+	            -- hosted models have no deployments: their state is the gateway registration
+	            WHEN s.driver = 'model.external' THEN COALESCE((SELECT g.status FROM gateway_models g WHERE g.service_id = s.id), 'pending')
+	            ELSE COALESCE((SELECT d.phase FROM deployments d WHERE d.service_id = s.id ORDER BY d.created_at DESC LIMIT 1), 'none') END
 	FROM services s
 	JOIN environments e ON e.id = s.environment_id
 	JOIN projects p ON p.id = e.project_id
-	JOIN servers sv ON sv.id = s.server_id`
+	LEFT JOIN servers sv ON sv.id = s.server_id`
 
 func scanService(row pgx.Row) (*serviceOut, error) {
 	var s serviceOut
@@ -257,11 +267,14 @@ func (a *API) createService(w http.ResponseWriter, r *http.Request) error {
 	}
 	kind, driver := in.kind()
 	if kind == "" {
-		return errf(400, "exactly one of app, vllm, mcp or agent is required")
+		return errf(400, "exactly one of app, vllm, external, mcp or agent is required")
 	}
 	envID, err := a.envID(r, in.Project, in.Environment)
 	if err != nil {
 		return err
+	}
+	if driver == DriverExternal {
+		return a.createExternal(w, r, envID, &in)
 	}
 	var serverExists bool
 	if err := a.DB.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM servers WHERE id::text = $1)`, in.ServerID).Scan(&serverExists); err != nil {
@@ -345,7 +358,7 @@ func (a *API) createRelease(w http.ResponseWriter, r *http.Request) error {
 	var envID, serverID, name, driver string
 	var prevSpec []byte
 	err := a.DB.QueryRow(r.Context(), `
-		SELECT s.environment_id, s.server_id, s.name, s.driver,
+		SELECT s.environment_id, COALESCE(s.server_id::text, ''), s.name, s.driver,
 		       (SELECT spec FROM releases WHERE service_id = s.id ORDER BY version DESC LIMIT 1)
 		FROM services s WHERE s.id = $1 AND s.deleted_at IS NULL`, r.PathValue("id")).Scan(&envID, &serverID, &name, &driver, &prevSpec)
 	if err != nil {
@@ -353,6 +366,9 @@ func (a *API) createRelease(w http.ResponseWriter, r *http.Request) error {
 	}
 	if _, d := in.kind(); d != driver {
 		return errf(400, "spec type does not match service driver %s", driver)
+	}
+	if driver == DriverExternal {
+		return a.releaseExternal(w, r, envID, r.PathValue("id"), name, in.External)
 	}
 	// The generated key is stable across releases.
 	var prev struct {
@@ -400,19 +416,23 @@ func (a *API) redeploy(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
-	var serverID, releaseID, name string
+	var serverID *string
+	var releaseID, name string
 	err = tx.QueryRow(ctx, `
 		SELECT s.server_id, r.id, s.name FROM services s JOIN releases r ON r.service_id = s.id
 		WHERE s.id = $1 AND s.deleted_at IS NULL ORDER BY r.version DESC LIMIT 1`, r.PathValue("id")).Scan(&serverID, &releaseID, &name)
 	if err != nil {
 		return err
 	}
+	if serverID == nil {
+		return errf(400, "a hosted model runs on no server; there is nothing to redeploy")
+	}
 	var deploymentID string
 	if err := tx.QueryRow(ctx, `INSERT INTO deployments (release_id, service_id, server_id) VALUES ($1, $2, $3) RETURNING id`,
-		releaseID, r.PathValue("id"), serverID).Scan(&deploymentID); err != nil {
+		releaseID, r.PathValue("id"), *serverID).Scan(&deploymentID); err != nil {
 		return err
 	}
-	if _, err := jobs.Enqueue(ctx, tx, serverID, jobs.KindDeploy, deploymentID); err != nil {
+	if _, err := jobs.Enqueue(ctx, tx, *serverID, jobs.KindDeploy, deploymentID); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -487,10 +507,13 @@ func (a *API) prepareSpec(r *http.Request, envID, name, serverID string, in *spe
 			return nil, nil, errf(400, "%v", err)
 		}
 		for _, m := range app.Models {
-			var modelServer string
-			err := a.DB.QueryRow(r.Context(), `SELECT server_id FROM services WHERE environment_id = $1 AND name = $2 AND kind = 'model' AND deleted_at IS NULL`, envID, m).Scan(&modelServer)
+			var modelServer, modelDriver string
+			err := a.DB.QueryRow(r.Context(), `SELECT COALESCE(server_id::text, ''), driver FROM services WHERE environment_id = $1 AND name = $2 AND kind = 'model' AND deleted_at IS NULL`, envID, m).Scan(&modelServer, &modelDriver)
 			if err != nil {
 				return nil, nil, errf(400, "model service %q not found in this environment", m)
+			}
+			if modelDriver == DriverExternal {
+				return nil, nil, errf(400, "%q is a hosted model; call it through the gateway with a project API key instead of wiring it into the app", m)
 			}
 			if modelServer != serverID {
 				return nil, nil, errf(400, "model %q runs on another server; apps must run on the same server as the models they use", m)
@@ -502,6 +525,22 @@ func (a *API) prepareSpec(r *http.Request, envID, name, serverID string, in *spe
 
 	if err := v.Validate(); err != nil {
 		return nil, nil, errf(400, "%v", err)
+	}
+	if !v.Hub() {
+		// Local folders and S3 prefixes are only visible to the node: it
+		// checks them when deploying. Credentials must exist now, though.
+		if v.S3 != nil {
+			for _, n := range []string{v.S3.AccessKeySecret, v.S3.SecretKeySecret} {
+				if n == "" {
+					continue
+				}
+				if err := a.requireSecret(r.Context(), envID, n); err != nil {
+					return nil, nil, err
+				}
+			}
+		}
+		raw, err := json.Marshal(v)
+		return raw, nil, err
 	}
 	token := ""
 	if v.HFTokenSecret != "" {
@@ -515,7 +554,7 @@ func (a *API) prepareSpec(r *http.Request, envID, name, serverID string, in *spe
 		}
 		token = string(pt)
 	}
-	info, err := a.HF(token).Inspect(r.Context(), v.HFRepo, v.Revision)
+	info, err := a.hubClient(v.Source, v.HFEndpoint, token).Inspect(r.Context(), v.HFRepo, v.Revision)
 	if err != nil {
 		return nil, nil, errf(400, "%v", err)
 	}
@@ -598,8 +637,12 @@ func (a *API) recordModel(ctx context.Context, info *hf.ModelInfo) {
 }
 
 func (a *API) inspectModel(w http.ResponseWriter, r *http.Request) error {
-	repo := r.URL.Query().Get("repo")
-	info, err := a.HF("").Inspect(r.Context(), repo, r.URL.Query().Get("revision"))
+	q := r.URL.Query()
+	endpoint := q.Get("endpoint")
+	if endpoint != "" && !strings.HasPrefix(endpoint, "https://") && !strings.HasPrefix(endpoint, "http://") {
+		return errf(400, "endpoint must be an http(s) URL")
+	}
+	info, err := a.hubClient(q.Get("source"), endpoint, "").Inspect(r.Context(), q.Get("repo"), q.Get("revision"))
 	if err != nil {
 		return errf(400, "%v", err)
 	}

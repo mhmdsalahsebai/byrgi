@@ -139,6 +139,11 @@ func (r *Reconciler) desiredModels(ctx context.Context) ([]desiredModel, error) 
 	}
 
 	out := make([]desiredModel, 0, len(rs))
+	ext, err := r.desiredExternal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, ext...)
 	for _, x := range rs {
 		var v spec.VLLM
 		if err := json.Unmarshal(x.spec, &v); err != nil {
@@ -169,6 +174,62 @@ func (r *Reconciler) desiredModels(ctx context.Context) ([]desiredModel, error) 
 		}
 		d.APIKey = key
 		d.Hash = hashStrings(d.Name, d.APIBase, d.Served, d.APIKey)
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+// desiredExternal returns hosted models: no deployment, just the latest spec.
+func (r *Reconciler) desiredExternal(ctx context.Context) ([]desiredModel, error) {
+	rows, err := r.DB.Query(ctx, `
+		SELECT s.id, p.slug, e.name, s.name, s.environment_id,
+		       (SELECT spec FROM releases WHERE service_id = s.id ORDER BY version DESC LIMIT 1)
+		FROM services s
+		JOIN environments e ON e.id = s.environment_id
+		JOIN projects p ON p.id = e.project_id
+		WHERE s.driver = 'model.external' AND s.deleted_at IS NULL`)
+	if err != nil {
+		return nil, err
+	}
+	type row struct {
+		id, project, env, name, envID string
+		spec                          []byte
+	}
+	var rs []row
+	for rows.Next() {
+		var x row
+		if err := rows.Scan(&x.id, &x.project, &x.env, &x.name, &x.envID, &x.spec); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rs = append(rs, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]desiredModel, 0, len(rs))
+	for _, x := range rs {
+		var e spec.External
+		if err := json.Unmarshal(x.spec, &e); err != nil {
+			return nil, err
+		}
+		d := desiredModel{ServiceID: x.id, Project: x.project, EnvID: x.envID}
+		d.ID = x.id
+		d.Name = ModelName(x.project, x.env, x.name)
+		d.Served = e.Model
+		d.Upstream = e.LiteLLMModel()
+		d.APIBase = e.APIBase
+		if e.KeySecret != "" {
+			key, err := r.secret(ctx, x.envID, e.KeySecret)
+			if err != nil {
+				d.Unreachable = err.Error()
+				out = append(out, d)
+				continue
+			}
+			d.APIKey = key
+		}
+		d.Hash = hashStrings(d.Name, d.Upstream, d.APIBase, d.APIKey)
 		out = append(out, d)
 	}
 	return out, nil

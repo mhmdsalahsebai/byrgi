@@ -151,6 +151,25 @@ export function Checkbox({ label, hint, className, ...props }: Omit<ComponentPro
   );
 }
 
+/** A row of selectable cards backed by radio inputs (one value per group). */
+export function ChoiceCards({ name, value, onChange, options, className }: {
+  name: string; value: string; onChange?: (value: string) => void;
+  options: { value: string; label: ReactNode; hint?: ReactNode }[]; className?: string;
+}) {
+  return (
+    <div role="radiogroup" className={cn("grid gap-2 sm:grid-cols-2 lg:grid-cols-4", className)}>
+      {options.map((o) => (
+        <label key={o.value}
+          className="relative flex cursor-pointer flex-col gap-0.5 rounded-lg border border-border bg-surface px-3.5 py-3 transition-colors hover:border-border-strong has-checked:border-primary has-checked:bg-primary-soft has-focus-visible:outline-3 has-focus-visible:outline-ring">
+          <input type="radio" name={name} value={o.value} checked={value === o.value} onChange={() => onChange?.(o.value)} className="sr-only" />
+          <span className="text-sm font-semibold text-fg">{o.label}</span>
+          {o.hint && <span className="text-xs text-fg-muted">{o.hint}</span>}
+        </label>
+      ))}
+    </div>
+  );
+}
+
 /** Pass-through for hidden form values, so pages need no raw <input>. */
 export function Hidden({ name, value }: { name: string; value: string | number }) {
   return <input type="hidden" name={name} value={value} />;

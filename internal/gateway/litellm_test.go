@@ -97,3 +97,18 @@ func TestDeleteMissingIsNotAnError(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+func TestAddHostedModel(t *testing.T) {
+	c, calls := fake(t, 200, `{}`)
+	err := c.AddModel(context.Background(), Model{ID: "svc1", Name: "demo/claude", Upstream: "anthropic/claude-sonnet-5-5", Served: "claude-sonnet-5-5", APIKey: "sk-ant"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := (*calls)[0].body["litellm_params"].(map[string]any)
+	if p["model"] != "anthropic/claude-sonnet-5-5" || p["api_key"] != "sk-ant" {
+		t.Fatalf("params %v", p)
+	}
+	if _, ok := p["api_base"]; ok {
+		t.Fatal("api_base must be omitted so LiteLLM uses the provider default")
+	}
+}

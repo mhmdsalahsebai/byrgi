@@ -15,6 +15,7 @@ import (
 
 	"byrgi/internal/gateway"
 	"byrgi/internal/jobs"
+	"byrgi/internal/spec"
 )
 
 var durationRe = regexp.MustCompile(`^[0-9]{1,4}(s|m|h|d|mo)$`)
@@ -442,6 +443,9 @@ type managedModel struct {
 	ServerStatus   string     `json:"server_status"` // pending | online | offline
 	HFRepo         string     `json:"hf_repo"`
 	Revision       string     `json:"revision"`
+	Source         string     `json:"source"`   // huggingface | modelscope | local | s3 | external
+	Weights        string     `json:"weights"`  // human label: repo, s3://..., local:..., or provider/model
+	Provider       string     `json:"provider"` // hosted models only
 	Status         string     `json:"status"`
 	Commit         string     `json:"commit"`
 	License        string     `json:"license"`
@@ -458,9 +462,11 @@ type managedModel struct {
 
 func (a *API) listModels(w http.ResponseWriter, r *http.Request) error {
 	rows, err := a.DB.Query(r.Context(), `
-		SELECT s.id, p.slug, e.name, s.name, sv.id, sv.name, sv.status,
-		       COALESCE(rel.spec->>'hf_repo', ''), COALESCE(rel.spec->>'revision', ''),
-		       CASE WHEN s.deleted_at IS NOT NULL THEN 'deleting' ELSE COALESCE(dep.phase, 'none') END,
+		SELECT s.id, p.slug, e.name, s.name, COALESCE(sv.id::text, ''), COALESCE(sv.name, ''), COALESCE(sv.status, ''),
+		       COALESCE(rel.spec->>'hf_repo', ''), COALESCE(rel.spec->>'revision', ''), s.driver, COALESCE(rel.spec, '{}'),
+		       CASE WHEN s.deleted_at IS NOT NULL THEN 'deleting'
+		            WHEN s.driver = 'model.external' THEN COALESCE(g.status, 'pending')
+		            ELSE COALESCE(dep.phase, 'none') END,
 		       COALESCE(m.revision, ''), COALESCE(m.license, ''), COALESCE(m.gated, false), m.license_acked_at,
 		       COALESCE(m.weights_bytes, 0), COALESCE(m.est_vram_bytes, 0),
 		       COALESCE(g.model_name, ''), COALESCE(g.status, ''), COALESCE(g.error, ''),
@@ -468,10 +474,12 @@ func (a *API) listModels(w http.ResponseWriter, r *http.Request) error {
 		FROM services s
 		JOIN environments e ON e.id = s.environment_id
 		JOIN projects p ON p.id = e.project_id
-		JOIN servers sv ON sv.id = s.server_id
+		LEFT JOIN servers sv ON sv.id = s.server_id
 		LEFT JOIN LATERAL (SELECT spec FROM releases WHERE service_id = s.id ORDER BY version DESC LIMIT 1) rel ON true
 		LEFT JOIN LATERAL (SELECT phase FROM deployments WHERE service_id = s.id ORDER BY created_at DESC LIMIT 1) dep ON true
-		LEFT JOIN LATERAL (SELECT * FROM models WHERE hf_repo = rel.spec->>'hf_repo' ORDER BY created_at DESC LIMIT 1) m ON true
+		LEFT JOIN LATERAL (SELECT * FROM models WHERE hf_repo = rel.spec->>'hf_repo' AND s.driver = 'model.vllm'
+		                   AND COALESCE(rel.spec->>'source', 'huggingface') IN ('huggingface', 'modelscope')
+		                   ORDER BY created_at DESC LIMIT 1) m ON true
 		LEFT JOIN gateway_models g ON g.service_id = s.id
 		LEFT JOIN LATERAL (
 			SELECT count(*) FILTER (WHERE status = 'success') AS requests, sum(total_tokens)::bigint AS tokens FROM usage_events
@@ -484,11 +492,15 @@ func (a *API) listModels(w http.ResponseWriter, r *http.Request) error {
 	out := []managedModel{}
 	for rows.Next() {
 		var m managedModel
-		if err := rows.Scan(&m.ServiceID, &m.Project, &m.Environment, &m.Name, &m.ServerID, &m.ServerName, &m.ServerStatus, &m.HFRepo, &m.Revision, &m.Status,
+		var driver string
+		var rawSpec []byte
+		if err := rows.Scan(&m.ServiceID, &m.Project, &m.Environment, &m.Name, &m.ServerID, &m.ServerName, &m.ServerStatus, &m.HFRepo, &m.Revision,
+			&driver, &rawSpec, &m.Status,
 			&m.Commit, &m.License, &m.Gated, &m.LicenseAckedAt, &m.WeightsBytes, &m.EstVRAMBytes,
 			&m.GatewayModel, &m.GatewayStatus, &m.GatewayError, &m.Requests30d, &m.Tokens30d); err != nil {
 			return err
 		}
+		m.Source, m.Weights, m.Provider = modelSource(driver, rawSpec)
 		a.fillGateway(&m.GatewayModel, &m.GatewayStatus, m.Project, m.Environment, m.Name)
 		out = append(out, m)
 	}
@@ -639,4 +651,23 @@ func (a *API) getJob(w http.ResponseWriter, r *http.Request) error {
 	}
 	writeJSON(w, 200, out)
 	return nil
+}
+
+// modelSource describes where a model service's weights (or API) come from.
+func modelSource(driver string, raw []byte) (source, label, provider string) {
+	if driver == DriverExternal {
+		var e spec.External
+		json.Unmarshal(raw, &e) //nolint:errcheck
+		label = e.Model
+		if p, ok := spec.Providers[e.Provider]; ok {
+			label = p.Label + " · " + e.Model
+		}
+		return "external", label, e.Provider
+	}
+	var v spec.VLLM
+	json.Unmarshal(raw, &v) //nolint:errcheck
+	if v.Source == "" {
+		v.Source = spec.SourceHuggingFace
+	}
+	return v.Source, v.Describe(), ""
 }

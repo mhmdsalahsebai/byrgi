@@ -4,9 +4,9 @@ import { useActionState, useState, type ComponentProps } from "react";
 import {
   addServer, allowMcpServer, createApiKey, createEnvironment, createProject, deleteEnvironment, deploy, setSecret, type FormState,
 } from "@/app/(dash)/actions";
-import type { CatalogServer } from "@/lib/api";
+import type { CatalogServer, Provider } from "@/lib/api";
 import {
-  Button, ButtonLink, Card, Checkbox, CodeBlock, ErrorText, Field, Grid, Hidden, Inline, Input, Notice, Select, Textarea,
+  Button, ButtonLink, Card, Checkbox, ChoiceCards, CodeBlock, ErrorText, Field, Grid, Hidden, Inline, Input, Notice, Select, Textarea,
 } from "@/components/ui";
 
 const empty: FormState = {};
@@ -73,7 +73,16 @@ export function SecretForm({ project, env }: { project: string; env: string }) {
 
 type Opt = { value: string; label: string };
 
-export type DeployKind = "app" | "model" | "mcp" | "agent";
+export type DeployKind = "app" | "model" | "external" | "mcp" | "agent";
+
+const SOURCES = [
+  { value: "huggingface", label: "Hugging Face", hint: "or an HF-compatible mirror" },
+  { value: "modelscope", label: "ModelScope", hint: "modelscope.cn" },
+  { value: "local", label: "Folder on the server", hint: "fine-tunes, private weights" },
+  { value: "s3", label: "S3 / MinIO", hint: "a bucket prefix" },
+];
+
+const secretPattern = "[A-Z_][A-Z0-9_]*";
 
 const keyText: Record<string, { title: string; body: string }> = {
   model: { title: "Model deployment started", body: "This is the model's API key. It is shown only once; it is also stored encrypted as the project secret below and injected into apps and agents that use this model." },
@@ -83,12 +92,16 @@ const keyText: Record<string, { title: string; body: string }> = {
 
 const options = (xs: Opt[]) => xs.map((o) => <option key={o.value} value={o.value}>{o.label}</option>);
 
-export function DeployForm({ kind, projects, selected, servers, models = [], gateways = [] }: {
+export function DeployForm({ kind, projects, selected, servers, models = [], gateways = [], providers = [] }: {
   /** Values are "<project>/<environment>". */
-  kind: DeployKind; projects: Opt[]; selected?: string; servers: Opt[]; models?: Opt[]; gateways?: Opt[];
+  kind: DeployKind; projects: Opt[]; selected?: string; servers: Opt[]; models?: Opt[]; gateways?: Opt[]; providers?: Provider[];
 }) {
   const [state, action, pending] = useActionState(deploy, empty);
   const v = state.values ?? {};
+  const [source, setSource] = useState(v.source ?? "huggingface");
+  const [providerId, setProviderId] = useState(v.provider ?? providers[0]?.id ?? "");
+  const provider = providers.find((p) => p.id === providerId);
+  const hub = source === "huggingface" || source === "modelscope";
 
   if (state.result?.api_key) {
     const t = keyText[state.result.kind] ?? keyText.model;
@@ -110,14 +123,14 @@ export function DeployForm({ kind, projects, selected, servers, models = [], gat
         <Hidden name="kind" value={kind} />
         <Grid>
           <Field label="Project / environment"><Select name="project" defaultValue={v.project ?? selected} required>{options(projects)}</Select></Field>
-          <Field label="Server"><Select name="server_id" defaultValue={v.server_id} required>{options(servers)}</Select></Field>
-          <Field label="Service name">
+          {kind !== "external" && <Field label="Server"><Select name="server_id" defaultValue={v.server_id} required>{options(servers)}</Select></Field>}
+          <Field label="Service name" hint={kind === "external" ? "becomes the gateway model name" : undefined}>
             <Input name="name" defaultValue={v.name ?? (kind === "mcp" ? "mcp" : undefined)}
-              placeholder={{ model: "llm", app: "chat", mcp: "mcp", agent: "assistant" }[kind]} pattern="[a-z0-9][a-z0-9\-]{0,38}" required />
+              placeholder={{ model: "llm", external: "gpt", app: "chat", mcp: "mcp", agent: "assistant" }[kind]} pattern="[a-z0-9][a-z0-9\-]{0,38}" required />
           </Field>
-          {kind !== "mcp" && (
+          {kind !== "mcp" && kind !== "external" && (
             <Field label="Public domain" hint={kind === "model" ? "the gateway reaches the model here" : "optional"}>
-              <Input name="domain" defaultValue={v.domain} placeholder={{ model: "llm.example.com", app: "chat.example.com", agent: "agent.example.com", mcp: "" }[kind]} />
+              <Input name="domain" defaultValue={v.domain} placeholder={{ model: "llm.example.com", app: "chat.example.com", agent: "agent.example.com", mcp: "", external: "" }[kind]} />
             </Field>
           )}
         </Grid>
@@ -171,11 +184,94 @@ export function DeployForm({ kind, projects, selected, servers, models = [], gat
           </>
         )}
 
+        {kind === "external" && (
+          <>
+            <Hidden name="provider" value={providerId} />
+            <Field label="Provider">
+              <ChoiceCards name="provider_choice" value={providerId} onChange={setProviderId}
+                options={providers.map((p) => ({ value: p.id, label: p.label }))} />
+            </Field>
+            <Grid>
+              <Field label="Model" hint={`the provider's model id${provider ? `, e.g. ${provider.example_model}` : ""}`}>
+                <Input name="external_model" defaultValue={v.external_model} placeholder={provider?.example_model} required />
+              </Field>
+              <Field label="API key secret" hint={provider?.needs_key === false ? "optional" : "project secret with your provider key"}>
+                <Input key={providerId} name="key_secret" defaultValue={v.key_secret ?? provider?.key_secret} placeholder={provider?.key_secret}
+                  pattern={secretPattern} required={provider?.needs_key !== false} />
+              </Field>
+              <Field label="Base URL" hint={provider?.needs_base ? "required" : "optional; leave empty for the provider's default"}>
+                <Input name="api_base" defaultValue={v.api_base} placeholder={provider?.needs_base ? "http://my-llm:8000/v1" : "provider default"}
+                  required={provider?.needs_base} />
+              </Field>
+            </Grid>
+            <p className="text-sm text-fg-muted">
+              Nothing runs on your servers. The gateway calls the provider with the key from the project secret, so project API keys,
+              limits, budgets and usage work exactly like your own models. Add the key under Environments &amp; secrets first.
+            </p>
+          </>
+        )}
+
         {kind === "model" ? (
           <>
+            <Hidden name="source" value={source} />
+            <Field label="Weights from">
+              <ChoiceCards name="source_choice" value={source} onChange={setSource} options={SOURCES} />
+            </Field>
             <Grid>
-              <Field label="Hugging Face model"><Input name="hf_repo" defaultValue={v.hf_repo} placeholder="Qwen/Qwen2.5-7B-Instruct" required /></Field>
-              <Field label="Revision" hint="branch, tag or commit"><Input name="revision" defaultValue={v.revision} placeholder="main" /></Field>
+              {hub && (
+                <>
+                  <Field label={source === "modelscope" ? "ModelScope model" : "Hugging Face model"}>
+                    <Input name="hf_repo" defaultValue={v.hf_repo} placeholder="Qwen/Qwen2.5-7B-Instruct" required />
+                  </Field>
+                  <Field label="Revision" hint="branch, tag or commit">
+                    <Input name="revision" defaultValue={v.revision} placeholder={source === "modelscope" ? "master" : "main"} />
+                  </Field>
+                  {source === "huggingface" && (
+                    <Field label="Mirror" hint="optional HF-compatible endpoint">
+                      <Input name="hf_endpoint" defaultValue={v.hf_endpoint} type="url" placeholder="https://hf-mirror.com" />
+                    </Field>
+                  )}
+                  <Field label="Access token secret" hint={source === "modelscope" ? "for private models" : "for gated or private models"}>
+                    <Input name="hf_token_secret" defaultValue={v.hf_token_secret} placeholder={source === "modelscope" ? "MODELSCOPE_TOKEN" : "HF_TOKEN"} pattern={secretPattern} />
+                  </Field>
+                </>
+              )}
+              {source === "local" && (
+                <Field label="Folder" hint="inside the server's local models directory" className="sm:col-span-2">
+                  <Input name="local_path" defaultValue={v.local_path} placeholder="llama-3.1-8b-finetune" required
+                    pattern="[A-Za-z0-9_][A-Za-z0-9_.\-]*(/[A-Za-z0-9_][A-Za-z0-9_.\-]*)*" />
+                </Field>
+              )}
+              {source === "s3" && (
+                <>
+                  <Field label="S3 URL"><Input name="s3_url" defaultValue={v.s3_url} placeholder="s3://models/llama-3.1-8b" pattern="s3://.+" required /></Field>
+                  <Field label="Endpoint" hint="MinIO or other S3-compatible; empty = AWS">
+                    <Input name="s3_endpoint" defaultValue={v.s3_endpoint} type="url" placeholder="https://minio.internal:9000" />
+                  </Field>
+                  <Field label="Region" hint="optional"><Input name="s3_region" defaultValue={v.s3_region} placeholder="us-east-1" /></Field>
+                  <div />
+                  <Field label="Access key secret" hint="empty for a public bucket">
+                    <Input name="s3_access_key_secret" defaultValue={v.s3_access_key_secret} placeholder="S3_ACCESS_KEY" pattern={secretPattern} />
+                  </Field>
+                  <Field label="Secret key secret">
+                    <Input name="s3_secret_key_secret" defaultValue={v.s3_secret_key_secret} placeholder="S3_SECRET_KEY" pattern={secretPattern} />
+                  </Field>
+                </>
+              )}
+            </Grid>
+            {source === "local" && (
+              <p className="-mt-2 text-sm text-fg-muted">
+                The folder must be in Hugging Face layout (<code>config.json</code>, weights, tokenizer) under the agent&apos;s
+                local models directory, <code>/var/lib/byrgi/local-models</code> by default (<code>--local-models-dir</code>). It is mounted read-only.
+              </p>
+            )}
+            {source === "s3" && (
+              <p className="-mt-2 text-sm text-fg-muted">
+                The prefix must hold a model folder in Hugging Face layout. The server downloads it into its model cache, checks sizes and
+                MD5s, and downloads again only when objects change.
+              </p>
+            )}
+            <Grid>
               <Field label="GPUs" hint="tensor parallel size"><Input name="gpu_count" type="number" min={1} max={16} defaultValue={v.gpu_count ?? 1} /></Field>
               <Field label="Max context length" hint="optional">
                 <Input name="max_model_len" defaultValue={v.max_model_len} type="number" min={0} placeholder="model default" />
@@ -183,16 +279,13 @@ export function DeployForm({ kind, projects, selected, servers, models = [], gat
               <Field label="GPU memory utilization">
                 <Input name="gpu_memory_utilization" defaultValue={v.gpu_memory_utilization} type="number" step="0.01" min={0.1} max={0.98} placeholder="0.90" />
               </Field>
-              <Field label="HF token secret" hint="for gated models">
-                <Input name="hf_token_secret" defaultValue={v.hf_token_secret} placeholder="HF_TOKEN" pattern="[A-Z_][A-Z0-9_]*" />
-              </Field>
             </Grid>
             <Checkbox name="cpu" defaultChecked={v.cpu === "on"} label="Run on CPU"
               hint="No GPU needed; slow, for tiny models such as HuggingFaceTB/SmolLM2-135M-Instruct (GPU fields are ignored)." />
             <Field label="Extra vLLM arguments" hint="one per line">
               <Textarea name="extra_args" defaultValue={v.extra_args} placeholder={"--enable-prefix-caching"} />
             </Field>
-            <Checkbox name="license_ack" label="I have reviewed and accept this model's license" />
+            {hub && <Checkbox name="license_ack" label="I have reviewed and accept this model's license" />}
           </>
         ) : kind !== "app" ? null : (
           <>

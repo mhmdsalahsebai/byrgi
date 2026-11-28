@@ -116,12 +116,25 @@ func (s *Service) buildCommand(ctx context.Context, job *jobs.Job) (*agentv1.Con
 				return nil, err
 			}
 		}
-		cmd.Spec = &agentv1.DeployCommand_Vllm{Vllm: &agentv1.VllmSpec{
+		vs := &agentv1.VllmSpec{
 			HfRepo: v.HFRepo, Revision: v.Revision, GpuCount: int32(v.GPUCount), Image: v.Image,
 			ServedModelName: v.ServedModelName, Domain: v.Domain, ApiKey: key, HfToken: hfToken,
 			MaxModelLen: int32(v.MaxModelLen), GpuMemoryUtilization: v.GPUMemoryUtilization,
 			ExtraArgs: v.ExtraArgs, Cpu: v.CPU,
-		}}
+			Source: v.Source, HfEndpoint: v.HFEndpoint, LocalPath: v.LocalPath,
+		}
+		if v.S3 != nil {
+			vs.S3 = &agentv1.S3Source{Url: v.S3.URL, Endpoint: v.S3.Endpoint, Region: v.S3.Region}
+			if v.S3.AccessKeySecret != "" {
+				if vs.S3.AccessKey, err = s.secret(ctx, d.EnvID, v.S3.AccessKeySecret); err != nil {
+					return nil, err
+				}
+				if vs.S3.SecretKey, err = s.secret(ctx, d.EnvID, v.S3.SecretKeySecret); err != nil {
+					return nil, err
+				}
+			}
+		}
+		cmd.Spec = &agentv1.DeployCommand_Vllm{Vllm: vs}
 
 	case "mcp.gateway":
 		var g spec.MCPGateway

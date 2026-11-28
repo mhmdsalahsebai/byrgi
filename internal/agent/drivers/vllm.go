@@ -19,15 +19,18 @@ import (
 
 	agentv1 "byrgi/gen/agent/v1"
 	"byrgi/internal/hf"
+	"byrgi/internal/spec"
 )
 
 // ModelPort is the port vLLM listens on inside its container.
 const ModelPort = 8000
 
-// VLLM serves Hugging Face models with vLLM's OpenAI-compatible server.
+// VLLM serves models with vLLM's OpenAI-compatible server. Weights come
+// from Hugging Face (or a mirror), ModelScope, S3, or a local folder.
 type VLLM struct {
 	Docker       *Docker
 	CacheDir     string // persistent model cache, e.g. /var/lib/byrgi/models
+	LocalDir     string // folders usable with source=local, e.g. /var/lib/byrgi/local-models
 	HFEndpoint   string
 	ReadyTimeout time.Duration
 	// GPUIndices lists the node's GPUs (from nvidia-smi); injected for tests.
@@ -40,8 +43,24 @@ func (v *VLLM) Name() string { return "model.vllm" }
 
 func (v *VLLM) Validate(cmd *agentv1.DeployCommand) error {
 	s := cmd.GetVllm()
-	if s == nil || !hf.ValidRepo(s.HfRepo) {
-		return fail(agentv1.FailureReason_FAILURE_REASON_INVALID_SPEC, "vllm spec requires a valid hf_repo")
+	if s == nil {
+		return fail(agentv1.FailureReason_FAILURE_REASON_INVALID_SPEC, "missing vllm spec")
+	}
+	switch s.Source {
+	case "", spec.SourceHuggingFace, spec.SourceModelScope:
+		if !hf.ValidRepo(s.HfRepo) {
+			return fail(agentv1.FailureReason_FAILURE_REASON_INVALID_SPEC, "vllm spec requires a valid hf_repo")
+		}
+	case spec.SourceLocal:
+		if !spec.ValidLocalPath(s.LocalPath) {
+			return fail(agentv1.FailureReason_FAILURE_REASON_INVALID_SPEC, "invalid local_path %q", s.LocalPath)
+		}
+	case spec.SourceS3:
+		if s.GetS3() == nil {
+			return fail(agentv1.FailureReason_FAILURE_REASON_INVALID_SPEC, "s3 settings are required")
+		}
+	default:
+		return fail(agentv1.FailureReason_FAILURE_REASON_INVALID_SPEC, "unknown model source %q", s.Source)
 	}
 	if s.GpuCount < 1 && !s.Cpu {
 		return fail(agentv1.FailureReason_FAILURE_REASON_INVALID_SPEC, "gpu_count must be >= 1")
@@ -58,36 +77,11 @@ func (v *VLLM) Apply(ctx context.Context, cmd *agentv1.DeployCommand, report Rep
 		return "", err
 	}
 
-	// 2. Weights: resumable download pinned to a commit, checksum-verified.
-	client := hf.NewClient(s.HfToken)
-	if v.HFEndpoint != "" {
-		client.Endpoint = v.HFEndpoint
-	}
-	info, err := client.Inspect(ctx, s.HfRepo, s.Revision)
+	// 2. Weights: hub download (pinned, checksum-verified), S3 mirror, or local folder.
+	dir, err := v.fetchWeights(ctx, s, report)
 	if err != nil {
-		return "", fail(agentv1.FailureReason_FAILURE_REASON_DOWNLOAD, "%v", err)
+		return "", err
 	}
-	dir := hf.ModelDir(v.CacheDir, info.Repo, info.Commit)
-	if !hf.IsComplete(dir) {
-		var last time.Time
-		err = client.Download(ctx, info, dir, func(done, total int64, file string) {
-			if time.Since(last) < 2*time.Second && done < total {
-				return
-			}
-			last = time.Now()
-			report(agentv1.DeploymentPhase_DEPLOYMENT_PHASE_DOWNLOADING,
-				fmt.Sprintf("downloading %s (%.1f / %.1f GiB)", file, gibf(done), gibf(total)), float64(done)/float64(max(total, 1)))
-		})
-		switch {
-		case errors.Is(err, hf.ErrChecksum):
-			return "", fail(agentv1.FailureReason_FAILURE_REASON_CHECKSUM, "%v", err)
-		case errors.Is(err, hf.ErrDiskFull):
-			return "", fail(agentv1.FailureReason_FAILURE_REASON_DISK_FULL, "%v", err)
-		case err != nil:
-			return "", fail(agentv1.FailureReason_FAILURE_REASON_DOWNLOAD, "%v", err)
-		}
-	}
-	report(agentv1.DeploymentPhase_DEPLOYMENT_PHASE_VERIFYING, fmt.Sprintf("%d files verified (commit %.12s)", len(info.Files), info.Commit), 1)
 
 	netName, err := v.Docker.EnsureNetwork(ctx, cmd.ProjectSlug, cmd.Environment)
 	if err != nil {

@@ -1,5 +1,6 @@
-// Package hf reads Hugging Face model metadata and downloads model weights
-// with resume and checksum verification.
+// Package hf reads model metadata from a model hub (Hugging Face, an
+// HF-compatible mirror, or ModelScope) and downloads model weights with
+// resume and checksum verification.
 //
 // LFS files (weights) are verified against their SHA-256; small git files
 // (configs, tokenizers) against their git blob SHA-1. Downloads are pinned to
@@ -21,10 +22,35 @@ import (
 
 const DefaultEndpoint = "https://huggingface.co"
 
+// ModelScopeEndpoint is the default ModelScope hub.
+const ModelScopeEndpoint = "https://modelscope.cn"
+
+// Hub selects the metadata and download API a Client speaks.
+type Hub string
+
+const (
+	HubHuggingFace Hub = ""           // Hugging Face or any HF-compatible mirror
+	HubModelScope  Hub = "modelscope" // modelscope.cn
+)
+
 type Client struct {
 	Endpoint string
+	Hub      Hub
 	Token    string // optional, for gated/private repos
 	HTTP     *http.Client
+}
+
+// NewModelScopeClient returns a client for ModelScope.
+func NewModelScopeClient(token string) *Client {
+	return &Client{Endpoint: ModelScopeEndpoint, Hub: HubModelScope, Token: token, HTTP: &http.Client{Timeout: 0}}
+}
+
+// DefaultRevision is the branch used when none is given.
+func (c *Client) DefaultRevision() string {
+	if c.Hub == HubModelScope {
+		return "master"
+	}
+	return "main"
 }
 
 func NewClient(token string) *Client {
@@ -67,15 +93,19 @@ type apiModel struct {
 	CardData struct {
 		License json.RawMessage `json:"license"` // string or list
 	} `json:"cardData"`
-	Siblings []struct {
-		RFilename string `json:"rfilename"`
-		Size      int64  `json:"size"`
-		BlobID    string `json:"blobId"`
-		LFS       *struct {
-			SHA256 string `json:"sha256"`
-			Size   int64  `json:"size"`
-		} `json:"lfs"`
-	} `json:"siblings"`
+	Siblings []apiSibling `json:"siblings"`
+}
+
+type apiSibling struct {
+	RFilename string   `json:"rfilename"`
+	Size      int64    `json:"size"`
+	BlobID    string   `json:"blobId"`
+	LFS       *lfsInfo `json:"lfs"`
+}
+
+type lfsInfo struct {
+	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size"`
 }
 
 // ValidRepo reports whether s looks like "owner/name".
@@ -97,13 +127,16 @@ func ValidRepo(s string) bool {
 	return true
 }
 
-// Inspect fetches metadata for repo at revision (default "main").
+// Inspect fetches metadata for repo at revision (default: the hub's main branch).
 func (c *Client) Inspect(ctx context.Context, repo, revision string) (*ModelInfo, error) {
 	if !ValidRepo(repo) {
-		return nil, fmt.Errorf("invalid Hugging Face repo %q (want owner/name)", repo)
+		return nil, fmt.Errorf("invalid model repo %q (want owner/name)", repo)
 	}
-	if revision == "" {
-		revision = "main"
+	if revision == "" || (c.Hub == HubModelScope && revision == "main") {
+		revision = c.DefaultRevision()
+	}
+	if c.Hub == HubModelScope {
+		return c.inspectModelScope(ctx, repo, revision)
 	}
 	u := fmt.Sprintf("%s/api/models/%s/revision/%s?blobs=true", c.Endpoint, repo, url.PathEscape(revision))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
@@ -224,6 +257,10 @@ func (c *Client) auth(req *http.Request) {
 
 // fileURL returns the resolve URL pinned to a commit.
 func (c *Client) fileURL(repo, commit, name string) string {
+	if c.Hub == HubModelScope {
+		q := url.Values{"Revision": {commit}, "FilePath": {name}}
+		return c.Endpoint + "/api/v1/models/" + repo + "/repo?" + q.Encode()
+	}
 	segs := strings.Split(name, "/")
 	for i, s := range segs {
 		segs[i] = url.PathEscape(s)
