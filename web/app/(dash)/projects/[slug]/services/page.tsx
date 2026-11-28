@@ -1,7 +1,8 @@
+import { RocketLaunch } from "@phosphor-icons/react/ssr";
 import { api, type Service } from "@/lib/api";
 import AutoRefresh from "@/components/AutoRefresh";
 import ServicesTable from "@/components/ServicesTable";
-import { ButtonLink, PageHeader, Pill } from "@/components/ui";
+import { ActionLink, PageHeader, Pill } from "@/components/ui";
 import { can } from "@/lib/authz";
 import { loadProject } from "@/lib/project";
 
@@ -23,7 +24,7 @@ export default async function ProjectServices({ params, searchParams }: Props) {
       <AutoRefresh active={busy} />
       <PageHeader title="Services" badge={<Pill tone="primary">{ctx.env}</Pill>}
         description={`Models, apps, agents and the MCP gateway in ${ctx.project.name} / ${ctx.env}. Services in one environment share a private network.`}
-        actions={canDeploy && <ButtonLink href={deployHref}>Deploy to {ctx.env}</ButtonLink>} />
+        actions={canDeploy && <ActionLink href={deployHref} variant="primary" label={`Deploy to ${ctx.env}`} icon={<RocketLaunch aria-hidden />} />} />
       <ServicesTable services={services} title={`${services.length} service${services.length === 1 ? "" : "s"}`} deployHref={deployHref} showProject={false} />
     </>
   );

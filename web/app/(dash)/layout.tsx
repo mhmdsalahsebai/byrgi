@@ -10,6 +10,7 @@ import { Notice } from "@/components/ui";
 import { EnvSelect } from "@/components/shell/EnvSelect";
 import { IconLink } from "@/components/shell/IconButton";
 import { Onboarding } from "@/components/shell/Onboarding";
+import { PlaygroundLink } from "@/components/shell/PlaygroundLink";
 import { api, type Project } from "@/lib/api";
 import { requireSession } from "@/lib/authz";
 import { roleCan } from "@/lib/permissions";
@@ -38,6 +39,7 @@ export default async function DashLayout({ children }: { children: React.ReactNo
   const nav = {
     groups, projects: navProjects, lastProject,
     canChat: roleCan(role, { playground: ["chat"] }), canCreate: roleCan(role, { project: ["create"] }),
+    canDeploy: roleCan(role, { service: ["deploy"] }),
   };
   const switcher = { projects: navProjects, lastProject, canCreate: nav.canCreate };
   const impersonating = !!(session.session as { impersonatedBy?: string | null }).impersonatedBy;
@@ -67,7 +69,8 @@ export default async function DashLayout({ children }: { children: React.ReactNo
           <Suspense><EnvSelect projects={navProjects} lastProject={lastProject} /></Suspense>
           <div className="flex-1" />
           <ThemeToggle />
-          {roleCan(role, { service: ["deploy"] }) && (
+          {nav.canChat && <Suspense><PlaygroundLink projects={navProjects} lastProject={lastProject} /></Suspense>}
+          {nav.canDeploy && (
             <IconLink href="/services/new" label="Deploy"><RocketLaunch className="size-5" aria-hidden /></IconLink>
           )}
         </header>
@@ -76,7 +79,7 @@ export default async function DashLayout({ children }: { children: React.ReactNo
           {impersonating && <Notice tone="warning">You are signed in as {user.email} (impersonation). Use the account menu to go back.</Notice>}
           {children}
         </main>
-        {onboarding && <Onboarding name={user.name} projects={navProjects} canCreate={nav.canCreate} />}
+        {onboarding && <Onboarding name={user.name} projects={navProjects} canCreate={nav.canCreate} canDeploy={nav.canDeploy} />}
       </div>
     </div>
   );

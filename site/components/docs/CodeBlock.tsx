@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Copy } from "@phosphor-icons/react";
+import { copyText } from "@/lib/clipboard";
 import { useRef, useState, type ComponentProps } from "react";
 
 // Fenced code blocks: a header with the language and a copy button.
@@ -10,7 +11,7 @@ export function CodeBlock({ lang, children, ...props }: ComponentProps<"pre"> & 
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText((pre.current?.textContent ?? "").replace(/\n$/, ""));
+      await copyText((pre.current?.textContent ?? "").replace(/\n$/, ""));
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     } catch {}

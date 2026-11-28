@@ -49,6 +49,8 @@ byrgi deploy model --project demo --server gpu-1 --name llm \
 byrgi status <service-id>
 ```
 
+> **Prefer the dashboard?** Open **Deploy → Quick start** at `http://localhost:3000` and click **Deploy** on a template. See [One-click deploy](/docs/templates).
+
 > **No GPU?** Add `--cpu` and pick a tiny model, for example `--repo HuggingFaceTB/SmolLM2-135M-Instruct --cpu --max-model-len 2048` (about 270 MB of weights, ~3 GB of RAM while running).
 
 ## 5. Call it

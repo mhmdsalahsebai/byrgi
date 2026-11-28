@@ -1,16 +1,17 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { api, gib, type Project, type Provider, type Server, type Service } from "@/lib/api";
+import { api, type Project, type Provider, type Server, type Service } from "@/lib/api";
 import { DeployForm, type DeployKind } from "@/components/Forms";
-import { QuickStart, type FitOpt } from "@/components/QuickStart";
-import { misfit, templateById, TEMPLATES, type Template } from "@/lib/templates";
+import { QuickStart } from "@/components/QuickStart";
+import { quickStartProps, serverLabel } from "@/lib/quickstart";
+import { templateById } from "@/lib/templates";
 import { Card, PageHeader, Tabs } from "@/components/ui";
 import { can } from "@/lib/authz";
 
 export const dynamic = "force-dynamic";
 
 const KINDS: { kind: DeployKind | "quick"; label: string; about: string }[] = [
-  { kind: "quick", label: "Quick start", about: "Deploy a popular open model in one step, with settings that are known to work. Pick one that fits your server; you can change everything later." },
+  { kind: "quick", label: "Quick start", about: "Deploy a popular open model in one step, with settings that are known to work. Templates are shortcuts: anything else deploys from the other tabs." },
   { kind: "model", label: "Model (vLLM)", about: "Serve an open model with vLLM behind an OpenAI-compatible API. Weights come from Hugging Face (or a mirror), ModelScope, S3 / MinIO or a folder on the server, and are cached and verified." },
   { kind: "external", label: "Hosted model (API)", about: "Add OpenAI, Anthropic, Gemini, Groq and other hosted models to the gateway, next to your own models, with the same API keys, limits and usage tracking." },
   { kind: "app", label: "App (container)", about: "Run an existing container image, optionally on a public domain with HTTPS." },
@@ -32,18 +33,7 @@ export default async function NewService({ searchParams }: { searchParams: Promi
   // With a project/environment chosen, offer only its models and gateways.
   const needsServer = kind !== "external";
   const ctx = { ...(sp.project ? { project: sp.project } : {}), ...(sp.env ? { env: sp.env } : {}) };
-  const serverLabel = (s: Server) => {
-    const gpus = s.capabilities.gpus ?? [];
-    const desc = gpus.length ? `${gpus.length}× ${gpus[0].name} (${gib(gpus[0].memory_total_bytes)})` : "no GPU";
-    return `${s.name} · ${desc}${s.status === "offline" ? " · offline" : ""}`;
-  };
-  const projectOpts = projects.flatMap((p) => p.environments.map((e) => ({ value: `${p.slug}/${e}`, label: `${p.name} / ${e}` })));
-  const selected = sp.project ? `${sp.project}/${sp.env || "production"}` : undefined;
-  // Quick start: per template, the servers that can run it first (online before offline).
-  const fitFor = (t: Template): FitOpt[] => usable
-    .map((s) => ({ value: s.id, label: serverLabel(s), misfit: misfit(t, s), online: s.status === "online" }))
-    .sort((a, b) => Number(!!a.misfit) - Number(!!b.misfit) || Number(b.online) - Number(a.online))
-    .map(({ online: _, ...o }) => o);
+  const qs = quickStartProps(projects, usable, sp);
   const live = services.filter((s) => s.status !== "deleting" && s.driver !== "model.external" &&
     (!sp.project || (s.project === sp.project && s.environment === (sp.env || "production"))));
   const opt = (s: Service) => ({ value: s.name, label: `${s.name} · ${s.project}/${s.environment} on ${s.server_name}` });
@@ -62,19 +52,16 @@ export default async function NewService({ searchParams }: { searchParams: Promi
         </Card>
       ) : kind === "quick" ? (
         <QuickStart
-          templates={TEMPLATES}
-          projects={projectOpts}
-          selected={selected}
-          servers={Object.fromEntries(TEMPLATES.map((t) => [t.id, fitFor(t)]))}
-          customize={Object.fromEntries(TEMPLATES.map((t) => [t.id, `/services/new?${new URLSearchParams({ kind: t.kind, template: t.id, ...ctx })}`]))}
+          {...qs}
+          custom={Object.fromEntries((["model", "app", "external"] as const).map((k) => [k, `/services/new?${new URLSearchParams({ kind: k, ...ctx })}`])) as { model: string; app: string; external: string }}
         />
       ) : (
         <DeployForm
           key={`${kind}-${template?.id ?? ""}`}
           kind={kind}
           initial={template && template.kind === kind ? { ...template.values, name: template.service } : undefined}
-          projects={projectOpts}
-          selected={selected}
+          projects={qs.projects}
+          selected={qs.selected}
           models={live.filter((s) => s.kind === "model").map(opt)}
           gateways={live.filter((s) => s.kind === "mcp").map(opt)}
           providers={providers}

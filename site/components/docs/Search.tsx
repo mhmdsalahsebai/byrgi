@@ -2,6 +2,7 @@
 
 import { ArrowElbowDownLeft, FileText, Hash, MagnifyingGlass } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
+import { createPortal } from "react-dom";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { docsFlat } from "@/lib/docs";
 import type { SearchEntry } from "@/lib/docs-source";
@@ -164,7 +165,8 @@ export function Search({ compact = false, hotkey = false }: { compact?: boolean;
         </button>
       )}
 
-      {open && (
+      {open &&
+        createPortal(
         <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 px-4 pt-[12vh] backdrop-blur-[2px]" onMouseDown={close}>
           <div
             role="dialog"
@@ -238,8 +240,9 @@ export function Search({ compact = false, hotkey = false }: { compact?: boolean;
               </a>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </>
   );
 }

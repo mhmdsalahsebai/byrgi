@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { api, type AgentSpec, type AuditEntry, type Deployment, type McpSpec, type Service } from "@/lib/api";
+import { ArrowClockwise, ChatsCircle, Plus, Stop, Trash } from "@phosphor-icons/react/ssr";
 import {
-  Badge, Button, ButtonLink, Card, CodeBlock, DataList, EmptyRow, Hidden, Notice, PageHeader, Progress, Table, Td, Th, THead, Tr, ago,
+  ActionButton, ActionLink,
+  Badge, Button, Card, CodeBlock, DataList, EmptyRow, Hidden, Notice, PageHeader, Progress, Table, Td, Th, THead, Tr, ago,
 } from "@/components/ui";
 import AutoRefresh from "@/components/AutoRefresh";
 import { DomainForm } from "@/components/Forms";
@@ -55,7 +57,8 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
         ) : (
           <>
             {canChat && svc.kind === "model" && gw?.status === "registered" && (
-              <ButtonLink href={`/projects/${encodeURIComponent(svc.project)}/playground?model=${encodeURIComponent(gw.model)}${svc.environment !== "production" ? `&env=${encodeURIComponent(svc.environment)}` : ""}`} variant="secondary">Chat</ButtonLink>
+              <ActionLink href={`/projects/${encodeURIComponent(svc.project)}/playground?model=${encodeURIComponent(gw.model)}${svc.environment !== "production" ? `&env=${encodeURIComponent(svc.environment)}` : ""}`}
+                label="Chat in the playground" icon={<ChatsCircle aria-hidden />} />
             )}
             {canManage && (
               <>
@@ -63,18 +66,18 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
                   <>
                     <form action={serviceAction}>
                       <Hidden name="id" value={svc.id} />
-                      <Button name="action" value="redeploy" variant="secondary">Redeploy</Button>
+                      <ActionButton name="action" value="redeploy" label="Redeploy" icon={<ArrowClockwise aria-hidden />} />
                     </form>
                     <form action={serviceAction}>
                       <Hidden name="id" value={svc.id} />
-                      <Button name="action" value="stop" variant="secondary">Stop</Button>
+                      <ActionButton name="action" value="stop" label="Stop" icon={<Stop aria-hidden />} />
                     </form>
                   </>
                 )}
                 <form action={serviceAction}>
                   <Hidden name="id" value={svc.id} />
                   <Hidden name="back" value={`/projects/${encodeURIComponent(svc.project)}/services${svc.environment !== "production" ? `?env=${encodeURIComponent(svc.environment)}` : ""}`} />
-                  <Button name="action" value="delete" variant="danger">Delete</Button>
+                  <ActionButton name="action" value="delete" variant="danger" label="Delete" icon={<Trash aria-hidden />} />
                 </form>
               </>
             )}
@@ -193,7 +196,7 @@ function McpCard({ svc, spec, calls, canAllow }: { svc: Service; spec: McpSpec; 
       <Card title="Allowed MCP servers"
         description={<>Agents in {svc.project}/{svc.environment} reach these tools through this gateway (token: project secret <code>{spec.api_key_secret}</code>).
           Changing the list deploys a new release; the old one keeps serving until the new one is ready.</>}
-        actions={canAllow && <ButtonLink size="sm" href={catalog}>Add from the catalog</ButtonLink>} flush>
+        actions={canAllow && <ActionLink size="sm" variant="primary" href={catalog} label="Add from the catalog" icon={<Plus weight="bold" aria-hidden />} />} flush>
         <Table>
           <THead><tr><Th>Server</Th><Th>Tools</Th><Th>Secrets</Th><Th /></tr></THead>
           <tbody>

@@ -42,20 +42,54 @@ export function ButtonLink({ variant = "primary", size = "md", className, ...pro
 
 // ---------- Layout ----------
 
-export function PageHeader({ title, description, actions, badge }: {
-  title: ReactNode; description?: ReactNode; actions?: ReactNode; badge?: ReactNode;
-}) {
+export { PageHeader } from "./PageHeader";
+
+// ---------- Icon actions ----------
+// Page and card actions are round icon buttons with a tooltip, so every
+// title row reads the same: title on the left, icons on the right.
+
+type ActionVariant = "primary" | "secondary" | "danger";
+const actionBase =
+  "group/action relative inline-flex shrink-0 items-center justify-center rounded-full transition duration-200 ease-out " +
+  "disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring hover:no-underline";
+const actionVariants: Record<ActionVariant, string> = {
+  primary: "bg-primary text-primary-fg shadow-card hover:bg-primary-hover hover:text-primary-fg",
+  secondary: "border border-border-strong bg-surface text-fg-muted hover:bg-subtle hover:text-fg",
+  danger: "border border-border-strong bg-surface text-danger hover:border-danger hover:bg-danger-soft hover:text-danger",
+};
+const actionSizes: Record<Size, string> = { sm: "size-8", md: "size-9" };
+const actionIcon: Record<Size, string> = { sm: "size-4", md: "size-4.5" };
+
+export function actionClass(variant: ActionVariant = "secondary", size: Size = "md", className?: string) {
+  return cn(actionBase, actionVariants[variant], actionSizes[size], className);
+}
+
+/** Tooltip for an icon action; opens below, aligned to the right edge so it never leaves the page. */
+function ActionTip({ label }: { label: ReactNode }) {
   return (
-    <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
-      <div className="min-w-0 max-w-3xl">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1>{title}</h1>
-          {badge}
-        </div>
-        {description && <p className="mt-3 max-w-xl text-base leading-relaxed text-balance text-fg-muted">{description}</p>}
-      </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-    </div>
+    <span aria-hidden className="pointer-events-none absolute top-full right-0 z-40 mt-2 rounded-md bg-ink px-2 py-1 text-xs font-medium whitespace-nowrap text-ink-fg opacity-0 shadow-pop transition-opacity group-hover/action:opacity-100 group-hover/action:delay-300 group-focus-visible/action:opacity-100">
+      {label}
+    </span>
+  );
+}
+
+export function ActionButton({ label, icon, variant = "secondary", size = "md", className, type = "submit", ...props }:
+  Omit<ComponentProps<"button">, "children"> & { label: string; icon: ReactNode; variant?: ActionVariant; size?: Size }) {
+  return (
+    <button type={type} aria-label={label} className={actionClass(variant, size, className)} {...props}>
+      <span className={cn("inline-flex *:size-full", actionIcon[size])}>{icon}</span>
+      <ActionTip label={label} />
+    </button>
+  );
+}
+
+export function ActionLink({ label, icon, variant = "secondary", size = "md", className, ...props }:
+  Omit<ComponentProps<typeof Link>, "children"> & { label: string; icon: ReactNode; variant?: ActionVariant; size?: Size }) {
+  return (
+    <Link aria-label={label} className={actionClass(variant, size, className)} {...props}>
+      <span className={cn("inline-flex *:size-full", actionIcon[size])}>{icon}</span>
+      <ActionTip label={label} />
+    </Link>
   );
 }
 

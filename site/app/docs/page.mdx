@@ -6,6 +6,7 @@ Byrgi is a self-hosted platform for running AI infrastructure on servers you own
 
 ## What you get
 
+- **One-click deploy**: popular models like Qwen3, gpt-oss, Llama and DeepSeek R1 as templates in the dashboard. Pick one, pick a server, click Deploy.
 - **Model deployments** with [vLLM](https://docs.vllm.ai), from Hugging Face, ModelScope, S3 or local disk, released blue/green so a broken release never takes traffic.
 - **A gateway** ([LiteLLM](https://docs.litellm.ai)) that registers every running model and only lets each project's keys reach that project's models.
 - **Agents and MCP tools**: Docker Agent services wired to your models, plus an MCP gateway that only serves the tools you allowlist. Every tool call is audited.
@@ -19,4 +20,5 @@ Teams that need models close to their data: regulated industries, internal tools
 ## Next steps
 
 - [Quickstart](/docs/quickstart): start the control plane and deploy a first model.
+- [One-click deploy](/docs/templates): deploy a known-good model from the dashboard without writing a spec.
 - [Architecture](/docs/architecture): how the control plane, nodes and gateway fit together.

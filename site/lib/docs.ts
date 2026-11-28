@@ -13,6 +13,7 @@ const nav: { section: string; items: Omit<DocLink, "section">[] }[] = [
     section: "Run AI",
     items: [
       { href: "/docs/servers", title: "Servers" },
+      { href: "/docs/templates", title: "One-click deploy" },
       { href: "/docs/models", title: "Deploy models" },
       { href: "/docs/hosted-models", title: "Hosted models" },
       { href: "/docs/gateway", title: "Gateway & API keys" },

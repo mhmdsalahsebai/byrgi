@@ -4,6 +4,8 @@ export const metadata = { title: "Deploy models" };
 
 Models run as [vLLM](https://docs.vllm.ai) containers with an OpenAI-compatible API. Any model family vLLM supports works: Llama, Qwen, DeepSeek, Mistral, Gemma, gpt-oss, Phi, Nemotron, Kimi, GLM, MiniMax and more.
 
+> **Just want a model running?** The dashboard's [one-click templates](/docs/templates) deploy popular models with tested settings and pick a server that fits.
+
 ```bash
 byrgi deploy model --project demo --server gpu-1 --name llm \
   --repo Qwen/Qwen2.5-7B-Instruct --domain llm.example.com

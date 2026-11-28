@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Brand } from "./Brand";
+import { GitHubButton } from "./GitHubButton";
 import { site } from "@/lib/site";
 
 const cols = [
@@ -15,6 +16,8 @@ const cols = [
     title: "Docs",
     links: [
       { href: "/docs/quickstart", label: "Quickstart" },
+      { href: "/models", label: "One-click models" },
+      { href: "/docs/templates", label: "One-click deploy" },
       { href: "/docs/models", label: "Deploy models" },
       { href: "/docs/gateway", label: "Gateway & keys" },
       { href: "/docs/agents", label: "Agents & MCP" },
@@ -39,6 +42,7 @@ export function Footer() {
           <p className="max-w-xs text-sm text-muted">
             Open-source, self-hosted AI infrastructure. Your servers, your models, your data.
           </p>
+          <GitHubButton className="mt-2" />
         </div>
         {cols.map((c) => (
           <div key={c.title}>

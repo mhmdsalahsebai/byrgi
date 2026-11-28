@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 
 export type LogoName =
   | "meta" | "mistral" | "qwen" | "deepseek" | "gemma" | "microsoft" | "nvidia" | "openai"
-  | "kimi" | "zhipu" | "minimax" | "huggingface" | "vllm" | "modelscope" | "ollama";
+  | "kimi" | "zhipu" | "minimax" | "huggingface" | "vllm" | "modelscope" | "ollama" | "ibm" | "liquid";
 
 export function Logo({ name, className = "size-6", label }: { name: LogoName; className?: string; label?: string }) {
   return (

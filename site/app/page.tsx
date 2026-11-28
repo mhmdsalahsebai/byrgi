@@ -7,15 +7,22 @@ import {
   Plugs,
   Robot,
   ShieldCheck,
-  Star,
+  CheckCircle,
+  Cpu,
+  GithubLogo,
+  Lightning,
 } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
 import { CommandBar } from "@/components/CommandBar";
 import { Footer } from "@/components/Footer";
+import { GitHubButton } from "@/components/GitHubButton";
 import { HeroScene } from "@/components/HeroScene";
 import { Landscape } from "@/components/Landscape";
-import { Logo, LogoMarquee } from "@/components/Logos";
+import { RotatingWord } from "@/components/RotatingWord";
+import { Logo, LogoMarquee, type LogoName } from "@/components/Logos";
 import { Nav } from "@/components/Nav";
+import { site } from "@/lib/site";
+import { TEMPLATES } from "@/lib/templates";
 
 export default function Home() {
   return (
@@ -24,6 +31,7 @@ export default function Home() {
       <main>
         <Hero />
         <Models />
+        <OneClick />
         <Features />
         <Gateway />
         <How />
@@ -38,9 +46,18 @@ function Hero() {
   return (
     <section className="px-4 pt-14 sm:px-6 sm:pt-20">
       <div className="mx-auto max-w-3xl text-center">
-        <p className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-fg">
-          <Star weight="fill" className="size-3.5" /> Open source · runs on hardware you own
-        </p>
+        <a
+          href={site.github}
+          target="_blank"
+          rel="noreferrer"
+          className="group inline-flex items-center gap-2 rounded-pill border border-border bg-surface py-1 pl-1 pr-3 text-[12.5px] font-medium text-fg shadow-soft transition hover:border-border-strong"
+        >
+          <span className="inline-flex items-center gap-1 rounded-pill bg-ink px-2 py-0.5 text-ink-fg">
+            <GithubLogo weight="fill" className="size-3.5" /> Open source
+          </span>
+          Star us on GitHub
+          <ArrowRight className="size-3.5 transition group-hover:translate-x-0.5" />
+        </a>
         <h1 className="mt-5 font-display text-[44px] font-normal leading-[1.02] tracking-[-0.035em] text-fg sm:text-[72px] lg:text-[84px]">
           Your AI stack,
           <br />
@@ -53,12 +70,15 @@ function Hero() {
         <div className="mt-9">
           <CommandBar command="byrgi deploy model --repo Qwen/Qwen3-8B" />
         </div>
-        <p className="mt-5 text-[13.5px] text-muted">
-          Want the full picture first?{" "}
-          <Link href="/docs" className="font-medium text-fg underline decoration-border-strong underline-offset-4 hover:decoration-fg">
-            Read the docs
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <GitHubButton />
+          <Link
+            href="/docs"
+            className="inline-flex items-center gap-1.5 rounded-pill px-3.5 py-2 text-[13.5px] font-medium text-fg transition hover:bg-subtle"
+          >
+            Read the docs <ArrowRight className="size-3.5" />
           </Link>
-        </p>
+        </div>
       </div>
       <div className="mt-14 sm:mt-16">
         <HeroScene />
@@ -96,6 +116,87 @@ function HardDisk() {
   );
 }
 
+// Mirrors a few of the dashboard's starter templates (web/lib/templates.ts).
+const templates: { name: string; publisher: LogoName; tier: string; hardware: string; cpu?: boolean }[] = [
+  { name: "SmolLM2 360M", publisher: "huggingface", tier: "No GPU", hardware: "Any CPU · ~2 GB RAM", cpu: true },
+  { name: "Qwen3 4B", publisher: "qwen", tier: "No GPU", hardware: "8+ cores · ~12 GB RAM", cpu: true },
+  { name: "Distil PII · Llama 1B", publisher: "meta", tier: "No GPU", hardware: "PII redaction", cpu: true },
+  { name: "Qwen3 8B", publisher: "qwen", tier: "1 GPU · 24 GB", hardware: "L4, A10, 4090" },
+  { name: "gpt-oss 20B", publisher: "openai", tier: "1 GPU · 24 GB", hardware: "24 GB+ GPU" },
+  { name: "Gemma 3 12B", publisher: "gemma", tier: "1 GPU · 48 GB", hardware: "L40S, A6000" },
+];
+
+function OneClick() {
+  return (
+    <section id="templates" className="scroll-mt-20 px-4 py-16 sm:px-6 sm:py-24">
+      <div className="mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-[1fr_1.25fr]">
+        <div>
+          <SectionHead
+            align="left"
+            kicker="One-click deploy"
+            title={<>Popular models, <span className="text-faint">one click away</span></>}
+            body="Start from a template with settings that are known to work. Pick a project and a server, click Deploy, and the model is live in the gateway once its weights land."
+          />
+          <ul className="mt-8 space-y-3 text-[14px] text-muted">
+            {[
+              "The best-fitting server is picked for you, with a warning when it looks too small",
+              "License and VRAM checks still run, exactly like a hand-written deploy",
+              `No GPU? ${TEMPLATES.filter((t) => t.minVramGiB === 0 && t.tier === "cpu").length} templates run on CPU, PII redaction included`,
+              "Customize opens the full form prefilled when you need more control",
+              "Templates are only shortcuts: any other model or image deploys from the regular form",
+            ].map((t) => (
+              <li key={t} className="flex gap-3">
+                <CheckCircle weight="fill" className="mt-0.5 size-4 shrink-0 text-accent" />
+                {t}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-8 flex flex-wrap gap-x-6 gap-y-3">
+            <Link href="/models" className="inline-flex items-center gap-1.5 text-[14px] font-medium text-fg transition-all hover:gap-2.5">
+              Browse all {TEMPLATES.length} templates <ArrowRight className="size-4" />
+            </Link>
+            <Link href="/docs/templates" className="inline-flex items-center gap-1.5 text-[14px] font-medium text-muted transition-all hover:gap-2.5 hover:text-fg">
+              How it works <ArrowRight className="size-4" />
+            </Link>
+          </div>
+        </div>
+        <div className="rounded-card border border-border bg-subtle p-3 shadow-soft sm:p-4">
+          <div className="flex items-center justify-between px-2 pb-3 pt-1">
+            <span className="text-[13px] font-medium text-fg">Deploy · Quick start</span>
+            <span className="inline-flex items-center gap-1 text-[12px] text-muted">
+              <Lightning weight="fill" className="size-3.5 text-accent" /> {TEMPLATES.length} templates
+            </span>
+          </div>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {templates.map((t) => (
+              <li key={t.name} className="flex flex-col gap-3 rounded-[14px] border border-border bg-surface p-4">
+                <div className="flex items-center gap-3">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-subtle text-fg">
+                    <Logo name={t.publisher} className="size-[18px]" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[14px] font-medium text-fg">{t.name}</p>
+                    <p className="flex items-center gap-1 text-[12px] text-muted">
+                      {t.cpu && <Cpu className="size-3.5" />}
+                      {t.tier}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[12px] text-faint">{t.hardware}</span>
+                  <span aria-hidden className="shrink-0 rounded-pill bg-ink px-3 py-1 text-[12px] font-medium text-ink-fg">
+                    Deploy
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 const features = [
   {
     icon: ArrowsClockwise,
@@ -129,13 +230,21 @@ const features = [
   },
 ];
 
+// Vercel first: most people know it, even if they have never heard of Coolify.
+const paasNames = ["Vercel", "Netlify", "Coolify", "Render", "Railway", "Heroku", "Fly.io"];
+
 function Features() {
   return (
     <section id="product" className="scroll-mt-20 px-4 py-16 sm:px-6 sm:py-24">
       <div className="mx-auto max-w-6xl">
         <SectionHead
           kicker="Product"
-          title={<>Coolify meets an AI gateway, <span className="text-faint">for your own GPUs</span></>}
+          title={
+            <>
+              <RotatingWord words={paasNames} className="text-accent" /> meets an AI gateway,{" "}
+              <span className="text-faint">for your own GPUs</span>
+            </>
+          }
           body="One control plane for the servers, models, keys and agents your team relies on."
         />
         <div className="mt-14 grid gap-px overflow-hidden rounded-card border border-border bg-border sm:grid-cols-2 lg:grid-cols-3">
@@ -211,7 +320,7 @@ function Gateway() {
 const steps = [
   { n: "01", title: "Start the control plane", body: "One script brings up the API, dashboard, Postgres and gateway with generated credentials.", code: "scripts/start.sh" },
   { n: "02", title: "Add a server", body: "Run the printed install command on any Linux box. It joins over mTLS and reports its GPUs.", code: "byrgi servers add gpu-1" },
-  { n: "03", title: "Deploy and call", body: "Pick a model, mint a key, call it like OpenAI. Logs, usage and limits are already on.", code: "byrgi keys demo create backend" },
+  { n: "03", title: "Deploy and call", body: "Click Deploy on a template or pick any model, mint a key and call it like OpenAI. Logs, usage and limits are already on.", code: "byrgi keys demo create backend" },
 ];
 
 function How() {
@@ -253,9 +362,7 @@ function Cta() {
             <Link href="/docs/quickstart" className="rounded-pill bg-white px-5 py-3 text-[14px] font-medium text-[#0b0a10] transition hover:bg-white/90">
               Get started
             </Link>
-            <Link href="/docs" className="rounded-pill border border-white/50 bg-white/15 px-5 py-3 text-[14px] font-medium text-white backdrop-blur-md transition hover:bg-white/25">
-              Browse the docs
-            </Link>
+            <GitHubButton tone="onDark" className="text-[14px] [&>span]:py-3" />
           </div>
         </div>
       </div>

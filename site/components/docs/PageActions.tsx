@@ -3,6 +3,7 @@
 import { ArrowSquareOut, CaretDown, Check, Copy, GithubLogo, MarkdownLogo, OpenAiLogo, Sparkle } from "@phosphor-icons/react";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { copyText } from "@/lib/clipboard";
 import { site } from "@/lib/site";
 
 const cache = new Map<string, Promise<string>>();
@@ -42,16 +43,8 @@ export function PageActions() {
   }, [open]);
 
   async function copy() {
-    const text = fetchMarkdown(mdUrl);
     try {
-      // Passing the promise keeps the user gesture alive in Safari while the file loads.
-      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
-        await navigator.clipboard.write([
-          new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) }),
-        ]);
-      } else {
-        await navigator.clipboard.writeText(await text);
-      }
+      await copyText(fetchMarkdown(mdUrl));
       setState("copied");
     } catch {
       setState("failed");

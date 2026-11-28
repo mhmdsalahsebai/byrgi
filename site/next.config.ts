@@ -4,6 +4,8 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   pageExtensions: ["ts", "tsx", "mdx"],
   poweredByHeader: false,
+  // /models reads the dashboard's template list from ../web/lib/templates.ts.
+  experimental: { externalDir: true },
   output: "standalone",
   async rewrites() {
     // Every docs page also exists as markdown: /docs.md, /docs/<page>.md

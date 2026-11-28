@@ -72,8 +72,10 @@ export function DomainForm({ id, domain, placeholder }: { id: string; domain?: s
 }
 
 /** New-project form, in a modal or the welcome dialog. Opens the new project when it is created. */
-export function CreateProjectForm({ onboarding, defaultChecked = false, submitLabel = "Create project" }: {
+export function CreateProjectForm({ onboarding, defaultChecked = false, submitLabel = "Create project", deployNext }: {
   onboarding?: boolean; defaultChecked?: boolean; submitLabel?: string;
+  /** Also offer "Create and deploy a model", which opens the one-click deploy templates for the new project. */
+  deployNext?: boolean;
 }) {
   const [state, action, pending] = useActionState(createProject, empty);
   const router = useRouter();
@@ -84,7 +86,10 @@ export function CreateProjectForm({ onboarding, defaultChecked = false, submitLa
   useEffect(() => {
     if (!state.result?.slug) return;
     close();
-    router.push(`/projects/${encodeURIComponent(state.result.slug)}`);
+    const slug = state.result.slug;
+    router.push(state.result.then === "deploy"
+      ? `/services/new?${new URLSearchParams({ kind: "quick", project: slug })}`
+      : `/projects/${encodeURIComponent(slug)}`);
   }, [state, close, router]);
   // Suggest a slug from the name until the user edits the slug themself.
   const [slugEdited, setSlugEdited] = useState(!!v.slug);
@@ -100,7 +105,10 @@ export function CreateProjectForm({ onboarding, defaultChecked = false, submitLa
       <Checkbox name="make_default" defaultChecked={defaultChecked} label="Make it my default project" hint="Opened automatically when you sign in. You can change it later on the Projects page." />
       <ErrorText>{state.error}</ErrorText>
       {onboarding ? (
-        <div className="flex justify-end"><Button disabled={pending}>{pending ? "Creating…" : submitLabel}</Button></div>
+        <div className="flex flex-wrap justify-end gap-2">
+          {deployNext && <Button variant="secondary" name="then" value="deploy" disabled={pending}>Create and deploy a model</Button>}
+          <Button disabled={pending}>{pending ? "Creating…" : submitLabel}</Button>
+        </div>
       ) : (
         <ModalActions><Button disabled={pending}>{pending ? "Creating…" : submitLabel}</Button></ModalActions>
       )}

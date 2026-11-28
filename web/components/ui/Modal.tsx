@@ -2,7 +2,7 @@
 
 import { Plus, X } from "@phosphor-icons/react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Button } from "./index";
+import { ActionButton, Button } from "./index";
 import { cn } from "./cn";
 
 const ModalContext = createContext<{ close: () => void } | null>(null);
@@ -57,18 +57,22 @@ export function Modal({ open, onClose, title, description, children, size = "md"
   );
 }
 
-/** A "create" button that opens its form in a Modal. Put it in a PageHeader's or Card's actions (the right end). */
-export function CreateButton({ label, title, description, children, size = "md", modalSize, variant = "primary" }: {
+/**
+ * A "create" icon button that opens its form in a Modal. Put it in a
+ * PageHeader's or Card's actions (the right end); the label is its tooltip
+ * and accessible name.
+ */
+export function CreateButton({ label, title, description, children, size = "md", modalSize, variant = "primary", icon }: {
   label: string; title?: ReactNode; description?: ReactNode; children: ReactNode;
   size?: "sm" | "md"; modalSize?: "md" | "lg"; variant?: "primary" | "secondary";
+  /** Defaults to a plus. */
+  icon?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button type="button" size={size} variant={variant} onClick={() => setOpen(true)}>
-        <Plus className={size === "sm" ? "size-3.5" : "size-4"} weight="bold" aria-hidden />
-        {label}
-      </Button>
+      <ActionButton type="button" size={size} variant={variant} label={label} onClick={() => setOpen(true)}
+        icon={icon ?? <Plus weight="bold" aria-hidden />} />
       <Modal open={open} onClose={() => setOpen(false)} title={title ?? label} description={description} size={modalSize}>
         {children}
       </Modal>

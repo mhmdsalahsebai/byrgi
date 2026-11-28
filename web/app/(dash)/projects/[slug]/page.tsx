@@ -1,8 +1,11 @@
 import Link from "next/link";
-import { api, num, type ApiKey, type Gateway, type Service, type Usage } from "@/lib/api";
+import { ArrowRight, Key, RocketLaunch } from "@phosphor-icons/react/ssr";
+import { api, num, type ApiKey, type Gateway, type Project, type Server, type Service, type Usage } from "@/lib/api";
 import AutoRefresh from "@/components/AutoRefresh";
 import ServicesTable from "@/components/ServicesTable";
-import { Badge, ButtonLink, Card, CodeBlock, Notice, PageHeader, Pill, Stat, Stats } from "@/components/ui";
+import { TemplateCards } from "@/components/QuickStart";
+import { quickStartProps, suggestedTemplates } from "@/lib/quickstart";
+import { ActionLink, Badge, Card, CodeBlock, Notice, PageHeader, Pill, Stat, Stats } from "@/components/ui";
 import { can } from "@/lib/authz";
 import { loadProject } from "@/lib/project";
 
@@ -14,12 +17,14 @@ export default async function ProjectOverview({ params, searchParams }: Props) {
   const [{ slug }, sp] = await Promise.all([params, searchParams]);
   const ctx = await loadProject(slug, sp.env);
   const p = encodeURIComponent(slug);
-  const [services, keys, gateway, usage, canDeploy] = await Promise.all([
+  const [services, keys, gateway, usage, canDeploy, servers, projects] = await Promise.all([
     api<Service[]>(`/api/v1/services?project=${p}&env=${encodeURIComponent(ctx.env)}`),
     api<ApiKey[]>(`/api/v1/projects/${p}/api-keys`),
     api<Gateway>("/api/v1/gateway"),
     api<Usage>(`/api/v1/usage?project=${p}&days=30`),
     can({ service: ["deploy"] }),
+    api<Server[]>("/api/v1/servers"),
+    api<Project[]>("/api/v1/projects"),
   ]);
   const activeKeys = keys.filter((k) => !k.revoked_at && (!k.expires_at || new Date(k.expires_at) > new Date()));
   const envKeys = activeKeys.filter((k) => !k.environment || k.environment === ctx.env);
@@ -29,6 +34,20 @@ export default async function ProjectOverview({ params, searchParams }: Props) {
   const example = models.find((m) => m.gateway?.status === "registered")?.gateway?.model
     ?? `${slug}/${ctx.env === "production" ? "" : `${ctx.env}/`}<service>`;
   const deployHref = `/services/new?project=${p}&env=${encodeURIComponent(ctx.env)}`;
+  // One-click templates that fit a connected server, deployed into this environment.
+  const suggested = canDeploy ? suggestedTemplates(servers) : [];
+  const oneClick = suggested.length > 0 && (
+    <section aria-labelledby="one-click" className="mb-5 flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 id="one-click">One-click deploy</h2>
+          <p className="mt-0.5 text-sm text-fg-muted">Popular open models that fit your servers, with settings known to work. They deploy to {ctx.env}.</p>
+        </div>
+        <ActionLink href={deployHref} label="All templates" icon={<ArrowRight aria-hidden />} />
+      </div>
+      <TemplateCards {...quickStartProps(projects, servers, { project: slug, env: ctx.env }, suggested)} />
+    </section>
+  );
 
   return (
     <>
@@ -36,8 +55,8 @@ export default async function ProjectOverview({ params, searchParams }: Props) {
       <PageHeader title={ctx.project.name} badge={<Pill tone="primary">{ctx.env}</Pill>}
         description={<>{slug} · {ctx.envs.length} environment{ctx.envs.length === 1 ? "" : "s"} · <Link href={`${ctx.base}/settings${ctx.envQuery}`}>manage</Link></>}
         actions={<>
-          <ButtonLink href={`${ctx.base}/keys${ctx.envQuery}`} variant="secondary">API keys</ButtonLink>
-          {canDeploy && <ButtonLink href={deployHref}>Deploy to {ctx.env}</ButtonLink>}
+          <ActionLink href={`${ctx.base}/keys${ctx.envQuery}`} label="API keys" icon={<Key aria-hidden />} />
+          {canDeploy && <ActionLink href={deployHref} variant="primary" label={`Deploy to ${ctx.env}`} icon={<RocketLaunch aria-hidden />} />}
         </>} />
 
       <Stats>
@@ -48,7 +67,9 @@ export default async function ProjectOverview({ params, searchParams }: Props) {
         <Stat label="Tokens · 30d" value={num(usage.totals.total_tokens)} hint="all environments" />
       </Stats>
 
+      {services.length === 0 && oneClick}
       <ServicesTable services={services} title={`Services in ${ctx.env}`} deployHref={deployHref} showProject={false} />
+      {services.length > 0 && oneClick}
 
       <Card title="Call the models" actions={gateway.configured && <Badge status={gateway.healthy ? "online" : "unreachable"} />}>
         {gateway.configured ? (

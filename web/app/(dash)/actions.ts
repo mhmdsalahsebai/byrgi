@@ -48,7 +48,7 @@ export async function createProject(_: FormState, formData: FormData): Promise<F
   if (formData.get("make_default") === "on") await savePrefs({ defaultProject: slug, onboarded: true });
   else if (formData.get("onboarding") === "1") await savePrefs({ onboarded: true });
   revalidatePath("/", "layout"); // the project switcher lists it
-  return { result: { slug } };
+  return { result: { slug, then: formData.get("then") === "deploy" ? "deploy" : "open" } };
 }
 
 // ---------- dashboard preferences (stored on the user) ----------

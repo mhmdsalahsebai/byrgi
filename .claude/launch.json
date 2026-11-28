@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "site", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "site", "run", "dev"], "port": 3100 }
+    { "name": "site", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "site", "run", "dev"], "port": 3100 },
+    { "name": "site-alt", "runtimeExecutable": "npx", "runtimeArgs": ["--prefix", "site", "next", "dev", "site", "-p", "3101"], "port": 3101 }
   ]
 }

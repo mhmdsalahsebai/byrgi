@@ -4,14 +4,14 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
-  CaretUpDown, ChatsCircle, Check, Cube, FolderSimple, Gear, HardDrives, Key, MagnifyingGlass, Plus, Pulse, Robot, Sliders, SquaresFour,
+  CaretUpDown, ChatsCircle, Check, Cube, FolderSimple, Gear, HardDrives, Key, MagnifyingGlass, Plus, Pulse, Robot, RocketLaunch, Sliders, SquaresFour,
   Users, Wrench, type Icon as PhIcon,
 } from "@phosphor-icons/react";
 import { cn } from "@/components/ui";
 
 const ICONS = {
   overview: SquaresFour, projects: FolderSimple, services: Cube, models: Robot, playground: ChatsCircle, tools: Wrench,
-  usage: Pulse, servers: HardDrives, account: Gear, users: Users, keys: Key, settings: Sliders,
+  usage: Pulse, deploy: RocketLaunch, servers: HardDrives, account: Gear, users: Users, keys: Key, settings: Sliders,
 } satisfies Record<string, PhIcon>;
 
 type Icon = keyof typeof ICONS;
@@ -21,6 +21,8 @@ export type NavItem = {
   icon: Icon;
   /** Path prefixes that also mark the item active. */
   match?: string[];
+  /** Path prefixes that never mark the item active (a more specific item owns them). */
+  exclude?: string[];
   exact?: boolean;
 };
 export type NavGroup = { title: string; items: NavItem[] };
@@ -34,16 +36,19 @@ export function projectFromPath(path: string): string | null {
 
 function isActive(path: string, it: NavItem) {
   const base = it.href.split("?")[0];
+  if (it.exclude?.some((h) => path === h || path.startsWith(h + "/"))) return false;
   if (it.exact) return path === base;
   return [base, ...(it.match ?? [])].some((h) => (h === "/" ? path === "/" : path === h || path.startsWith(h + "/")));
 }
 
-function projectItems(slug: string, env: string, canChat: boolean): NavItem[] {
+function projectItems(slug: string, env: string, canChat: boolean, canDeploy: boolean): NavItem[] {
   const base = `/projects/${encodeURIComponent(slug)}`;
   const q = env && env !== "production" ? `?env=${encodeURIComponent(env)}` : "";
+  const deploy = `/services/new?${new URLSearchParams({ kind: "quick", project: slug, ...(env ? { env } : {}) })}`;
   return [
     { href: base + q, label: "Overview", icon: "overview", exact: true },
-    { href: `${base}/services${q}`, label: "Services", icon: "services", match: ["/services"] },
+    ...(canDeploy ? [{ href: deploy, label: "One-click deploy", icon: "deploy" as Icon, exact: true }] : []),
+    { href: `${base}/services${q}`, label: "Services", icon: "services", match: ["/services"], exclude: canDeploy ? ["/services/new"] : undefined },
     { href: `${base}/models${q}`, label: "Models", icon: "models" },
     { href: `${base}/keys${q}`, label: "API keys", icon: "keys" },
     ...(canChat ? [{ href: `${base}/playground${q}`, label: "Playground", icon: "playground" as Icon }] : []),
@@ -184,8 +189,8 @@ export function useProjectContext(projects: NavProject[], lastProject?: string) 
   return { path, params, current, env, fromPath, fromQuery };
 }
 
-export function SidebarNav({ groups, projects, lastProject, canChat, onNavigate }: {
-  groups: NavGroup[]; projects: NavProject[]; lastProject?: string; canChat: boolean; canCreate: boolean; onNavigate?: () => void;
+export function SidebarNav({ groups, projects, lastProject, canChat, canDeploy, onNavigate }: {
+  groups: NavGroup[]; projects: NavProject[]; lastProject?: string; canChat: boolean; canCreate: boolean; canDeploy: boolean; onNavigate?: () => void;
 }) {
   const { path, current, env, fromPath, fromQuery } = useProjectContext(projects, lastProject);
 
@@ -196,7 +201,7 @@ export function SidebarNav({ groups, projects, lastProject, canChat, onNavigate 
 
   return (
     <nav className="flex flex-col gap-6">
-      {current && <Group title="Project" items={projectItems(current.slug, env, canChat)} path={path} onNavigate={onNavigate} />}
+      {current && <Group title="Project" items={projectItems(current.slug, env, canChat, canDeploy)} path={path} onNavigate={onNavigate} />}
       {groups.map((g) => <Group key={g.title} title={g.title} items={g.items} path={path} onNavigate={onNavigate} />)}
     </nav>
   );

@@ -1,7 +1,8 @@
+import { ChatsCircle, CloudArrowUp, RocketLaunch } from "@phosphor-icons/react/ssr";
 import { api, type Gateway, type ManagedModel } from "@/lib/api";
 import AutoRefresh from "@/components/AutoRefresh";
 import { ModelsTable, modelsBusy } from "@/components/ModelsTable";
-import { ButtonLink, Notice, PageHeader, Pill } from "@/components/ui";
+import { ActionLink, Notice, PageHeader, Pill } from "@/components/ui";
 import { can } from "@/lib/authz";
 import { loadProject } from "@/lib/project";
 
@@ -27,9 +28,9 @@ export default async function ProjectModels({ params, searchParams }: Props) {
           {gateway.public_url && <> at <code>{gateway.public_url.replace(/\/$/, "")}/v1</code></>}. Weights are pinned to a commit and checksum-verified.
         </>}
         actions={<>
-          {canChat && <ButtonLink href={`${ctx.base}/playground${ctx.envQuery}`} variant="secondary">Open playground</ButtonLink>}
-          {canDeploy && <ButtonLink href={`/services/new?kind=external&project=${encodeURIComponent(slug)}&env=${encodeURIComponent(ctx.env)}`} variant="secondary">Add hosted model</ButtonLink>}
-          {canDeploy && <ButtonLink href={`/services/new?kind=model&project=${encodeURIComponent(slug)}&env=${encodeURIComponent(ctx.env)}`}>Deploy a model</ButtonLink>}
+          {canChat && <ActionLink href={`${ctx.base}/playground${ctx.envQuery}`} label="Open playground" icon={<ChatsCircle aria-hidden />} />}
+          {canDeploy && <ActionLink href={`/services/new?kind=external&project=${encodeURIComponent(slug)}&env=${encodeURIComponent(ctx.env)}`} label="Add hosted model" icon={<CloudArrowUp aria-hidden />} />}
+          {canDeploy && <ActionLink href={`/services/new?kind=model&project=${encodeURIComponent(slug)}&env=${encodeURIComponent(ctx.env)}`} variant="primary" label="Deploy a model" icon={<RocketLaunch aria-hidden />} />}
         </>} />
       {!gateway.configured && <Notice>The gateway is not configured, so models are only reachable on their own domains.</Notice>}
       <ModelsTable models={models} canChat={canChat} canManage={canManage} back={`${ctx.base}/models${ctx.envQuery}`}

@@ -2,6 +2,7 @@
 
 import { Check, Copy } from "@phosphor-icons/react";
 import Link from "next/link";
+import { copyText } from "@/lib/clipboard";
 import { useState } from "react";
 
 // Hero call to action: the command you would actually run, plus a way in.
@@ -9,7 +10,7 @@ export function CommandBar({ command }: { command: string }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
     try {
-      await navigator.clipboard.writeText(command);
+      await copyText(command);
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     } catch {}

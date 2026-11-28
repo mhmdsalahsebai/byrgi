@@ -1,7 +1,8 @@
+import { ArrowLeft } from "@phosphor-icons/react/ssr";
 import Link from "next/link";
 import { api, type CatalogServer, type McpSpec, type Secret, type Service } from "@/lib/api";
 import { AllowMcpForm } from "@/components/Forms";
-import { Button, ButtonLink, Card, DataList, Hidden, Notice, PageHeader } from "@/components/ui";
+import { ActionLink, Button, Card, DataList, Hidden, Notice, PageHeader } from "@/components/ui";
 import { can } from "@/lib/authz";
 import { removeMcpServer } from "../../actions";
 
@@ -33,7 +34,7 @@ export default async function McpServerPage({ params, searchParams }: {
           {server.title}
         </span>}
         description={server.description}
-        actions={<ButtonLink href={`/mcp?project=${encodeURIComponent(project)}${envQ}`} variant="secondary">Back to the catalog</ButtonLink>} />
+        actions={<ActionLink href={`/mcp?project=${encodeURIComponent(project)}${envQ}`} label="Back to the catalog" icon={<ArrowLeft aria-hidden />} />} />
 
       <Card>
         <DataList items={[
