@@ -22,13 +22,13 @@ export function ThemeToggle() {
   }
   const item = (t: Theme, Icon: typeof Sun, label: string) => (
     <button type="button" onClick={() => pick(t)} aria-pressed={theme === t}
-      className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-sm py-1.5 text-xs font-medium text-fg-muted hover:text-fg",
-        theme === t && "bg-surface text-fg shadow-card")}>
+      className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold text-fg-muted transition-colors hover:text-fg",
+        theme === t && "bg-subtle text-fg")}>
       <Icon className="size-3.5" aria-hidden /> {label}
     </button>
   );
   return (
-    <div className="flex gap-1 rounded-md border border-border bg-subtle p-1" role="group" aria-label="Color theme">
+    <div className="flex gap-1 rounded-lg border border-border bg-surface p-1" role="group" aria-label="Color theme">
       {item("light", Sun, "Light")}
       {item("dark", Moon, "Dark")}
     </div>

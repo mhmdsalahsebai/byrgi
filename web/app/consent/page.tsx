@@ -51,7 +51,7 @@ export default async function ConsentPage({ searchParams }: { searchParams: Prom
         </div>
         <div className="flex flex-col gap-5 rounded-lg border border-border bg-surface p-6 shadow-card">
           <div>
-            <h1><span className="text-primary">{clientName}</span> wants to access Byrgi</h1>
+            <h1><span className="text-primary-text">{clientName}</span> wants to access Byrgi</h1>
             {clientUri && <p className="mt-1 text-sm text-fg-muted">{clientUri}</p>}
           </div>
           <div className="flex items-center gap-3 rounded-md border border-border p-3">

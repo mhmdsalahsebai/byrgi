@@ -10,19 +10,20 @@ export { cn };
 
 // ---------- Buttons ----------
 
-type Variant = "primary" | "secondary" | "danger" | "ghost";
+type Variant = "primary" | "ink" | "secondary" | "danger" | "ghost";
 type Size = "sm" | "md";
 
 const buttonBase =
-  "inline-flex items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors " +
+  "inline-flex items-center justify-center gap-1.5 font-semibold whitespace-nowrap transition-colors duration-200 ease-out " +
   "disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring hover:no-underline";
 const buttonVariants: Record<Variant, string> = {
-  primary: "bg-primary text-primary-fg shadow-card hover:bg-primary-hover",
-  secondary: "border border-border-strong bg-surface text-fg hover:bg-subtle",
-  danger: "border border-border-strong bg-surface text-danger hover:border-danger hover:bg-danger-soft",
+  primary: "bg-primary text-primary-fg hover:bg-primary-hover hover:text-primary-fg",
+  ink: "bg-ink text-ink-fg hover:bg-ink/85 hover:text-ink-fg",
+  secondary: "border border-border bg-surface text-fg hover:border-border-strong hover:bg-subtle hover:text-fg",
+  danger: "border border-border bg-surface text-danger hover:border-danger hover:bg-danger-soft hover:text-danger",
   ghost: "text-fg-muted hover:bg-subtle hover:text-fg",
 };
-const buttonSizes: Record<Size, string> = { sm: "h-7 px-2.5 text-xs", md: "h-9 px-4 text-sm" };
+const buttonSizes: Record<Size, string> = { sm: "h-8 rounded-md px-3 text-xs", md: "h-10 rounded-lg px-4 text-sm" };
 
 export function buttonClass(variant: Variant = "primary", size: Size = "md", className?: string) {
   return cn(buttonBase, buttonVariants[variant], buttonSizes[size], className);
@@ -44,13 +45,13 @@ export function PageHeader({ title, description, actions, badge }: {
   title: ReactNode; description?: ReactNode; actions?: ReactNode; badge?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0 max-w-3xl">
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-3">
           <h1>{title}</h1>
           {badge}
         </div>
-        {description && <p className="mt-1 text-fg-muted">{description}</p>}
+        {description && <p className="mt-2 text-base text-balance text-fg-muted">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -64,9 +65,9 @@ export function Card({ title, description, actions, children, className, flush }
 }) {
   const header = title || actions;
   return (
-    <section className={cn("mb-5 rounded-lg border border-border bg-surface shadow-card", className)}>
+    <section className={cn("relative mb-5 rounded-card border border-border bg-surface shadow-card", !flush && "ds-frame", className)}>
       {header && (
-        <div className={cn("flex flex-wrap items-start justify-between gap-3 px-5 pt-4", flush && "pb-3")}>
+        <div className={cn("flex flex-wrap items-start justify-between gap-3 px-6 pt-5", flush && "pb-4")}>
           <div>
             {title && <h2>{title}</h2>}
             {description && <p className="mt-0.5 text-sm text-fg-muted">{description}</p>}
@@ -74,7 +75,7 @@ export function Card({ title, description, actions, children, className, flush }
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </div>
       )}
-      {children !== undefined && <div className={cn(flush ? "" : "flex flex-col gap-4 p-5", header && !flush && "pt-3")}>{children}</div>}
+      {children !== undefined && <div className={cn(flush ? "overflow-hidden rounded-b-card" : "flex flex-col gap-4 p-6", header && !flush && "pt-3", !header && flush && "rounded-t-card")}>{children}</div>}
     </section>
   );
 }
@@ -84,7 +85,7 @@ export function Section({ title, description, aside, children }: {
   title: ReactNode; description?: ReactNode; aside?: ReactNode; children: ReactNode;
 }) {
   return (
-    <section className="grid gap-6 border-b border-border py-8 first:pt-2 last:border-b-0 md:grid-cols-5">
+    <section className="grid gap-6 border-b border-dashed border-line-dash py-8 first:pt-2 last:border-b-0 md:grid-cols-5">
       <div className="md:col-span-2">
         <h2>{title}</h2>
         {description && <p className="mt-1 text-sm text-fg-muted">{description}</p>}
@@ -106,7 +107,7 @@ export function Inline({ children, className }: { children: ReactNode; className
 // ---------- Forms ----------
 
 const control =
-  "w-full rounded-md border border-border-strong bg-surface px-3 text-sm text-fg placeholder:text-fg-subtle " +
+  "w-full rounded-md border border-border bg-surface px-3 text-sm text-fg placeholder:text-fg-subtle hover:border-border-strong " +
   "transition-colors focus:border-primary focus:outline-none focus:ring-3 focus:ring-ring disabled:bg-subtle disabled:text-fg-muted " +
   "aria-invalid:border-danger";
 
@@ -115,7 +116,7 @@ export function Field({ label, hint, error, status, children, className }: {
 }) {
   return (
     <label className={cn("flex min-w-0 flex-col gap-1.5", className)}>
-      <span className="text-sm font-medium text-fg">
+      <span className="text-sm font-semibold text-fg">
         {label}
         {hint && <span className="ml-1.5 font-normal text-fg-subtle">{hint}</span>}
       </span>
@@ -127,11 +128,11 @@ export function Field({ label, hint, error, status, children, className }: {
 }
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
-  return <input className={cn(control, "h-9", className)} {...props} />;
+  return <input className={cn(control, "h-10", className)} {...props} />;
 }
 
 export function Select({ className, ...props }: ComponentProps<"select">) {
-  return <select className={cn(control, "h-9 pr-8", className)} {...props} />;
+  return <select className={cn(control, "h-10 pr-8", className)} {...props} />;
 }
 
 export function Textarea({ className, mono = true, ...props }: ComponentProps<"textarea"> & { mono?: boolean }) {
@@ -175,12 +176,12 @@ const toneSoft: Record<Tone, string> = {
   warning: "bg-warning-soft text-warning",
   danger: "bg-danger-soft text-danger",
   info: "bg-info-soft text-info",
-  primary: "bg-primary-soft text-primary",
+  primary: "bg-primary-soft text-primary-text",
 };
 
 export function Pill({ tone = "neutral", children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
   return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", toneSoft[tone], className)}>
+    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap", toneSoft[tone], className)}>
       {children}
     </span>
   );
@@ -211,7 +212,7 @@ export function Notice({ tone = "warning", title, children, actions, className }
   const border = { warning: "border-warning", danger: "border-danger", info: "border-info", success: "border-success" }[tone];
   return (
     <div role={tone === "danger" ? "alert" : "status"}
-      className={cn("mb-5 flex flex-wrap items-start justify-between gap-3 rounded-md border-l-3 px-4 py-3 text-sm", toneSoft[tone], border, className)}>
+      className={cn("mb-5 flex flex-wrap items-start justify-between gap-3 rounded-lg border-l-3 px-4 py-3 text-sm", toneSoft[tone], border, className)}>
       <div className="min-w-0 flex-1 text-fg">
         {title && <div className="font-semibold">{title}</div>}
         {children && <div className="whitespace-pre-wrap break-words">{children}</div>}
@@ -251,21 +252,21 @@ export function THead({ children }: { children: ReactNode }) {
 
 export function Th({ children, num, className }: { children?: ReactNode; num?: boolean; className?: string }) {
   return (
-    <th className={cn("px-4 py-2.5 text-left text-xs font-medium tracking-wide text-fg-muted uppercase whitespace-nowrap", num && "text-right", className)}>
+    <th className={cn("px-6 py-2.5 text-left text-xs font-semibold text-fg-muted whitespace-nowrap", num && "text-right", className)}>
       {children}
     </th>
   );
 }
 
 export function Tr({ children }: { children: ReactNode }) {
-  return <tr className="border-b border-border last:border-b-0 hover:bg-subtle/60">{children}</tr>;
+  return <tr className="border-b border-border transition-colors last:border-b-0 hover:bg-subtle/70">{children}</tr>;
 }
 
 export function Td({ children, num, muted, nowrap, className, colSpan }: {
   children?: ReactNode; num?: boolean; muted?: boolean; nowrap?: boolean; className?: string; colSpan?: number;
 }) {
   return (
-    <td colSpan={colSpan} className={cn("px-4 py-3 align-top", num && "text-right tabular-nums whitespace-nowrap", muted && "text-fg-muted",
+    <td colSpan={colSpan} className={cn("px-6 py-3.5 align-top", num && "text-right tabular-nums whitespace-nowrap", muted && "text-fg-muted",
       nowrap && "whitespace-nowrap", className)}>
       {children}
     </td>
@@ -275,7 +276,7 @@ export function Td({ children, num, muted, nowrap, className, colSpan }: {
 export function EmptyRow({ cols, children }: { cols: number; children: ReactNode }) {
   return (
     <tr>
-      <td colSpan={cols} className="px-4 py-8 text-center text-fg-muted">{children}</td>
+      <td colSpan={cols} className="px-6 py-12 text-center text-fg-muted">{children}</td>
     </tr>
   );
 }
@@ -299,21 +300,21 @@ export function DataList({ items, className }: { items: { label: ReactNode; valu
 
 export function Stat({ label, value, hint }: { label: ReactNode; value: ReactNode; hint?: ReactNode }) {
   return (
-    <div className="rounded-lg border border-border bg-surface p-4 shadow-card">
-      <div className="text-xs text-fg-muted">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
-      {hint && <div className="mt-0.5 text-xs text-fg-subtle">{hint}</div>}
+    <div className="ds-frame relative rounded-card border border-border bg-surface p-5 shadow-card">
+      <div className="text-xs font-semibold text-fg-muted">{label}</div>
+      <div className="mt-2 font-display text-3xl font-extrabold tracking-tight tabular-nums">{value}</div>
+      {hint && <div className="mt-1 text-xs text-fg-subtle">{hint}</div>}
     </div>
   );
 }
 
 export function Stats({ children }: { children: ReactNode }) {
-  return <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">{children}</div>;
+  return <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">{children}</div>;
 }
 
 export function CodeBlock({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <pre className={cn("overflow-x-auto rounded-md border border-border bg-subtle p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all", className)}>
+    <pre className={cn("overflow-x-auto rounded-md border border-border bg-subtle p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all", className)}>
       {children}
     </pre>
   );
@@ -321,10 +322,10 @@ export function CodeBlock({ children, className }: { children: ReactNode; classN
 
 export function Tabs({ items }: { items: { href: string; label: ReactNode; active: boolean }[] }) {
   return (
-    <nav className="inline-flex flex-wrap gap-1 rounded-md border border-border bg-subtle p-1">
+    <nav className="inline-flex flex-wrap gap-1 rounded-lg border border-border bg-subtle p-1">
       {items.map((it) => (
         <Link key={it.href} href={it.href} aria-current={it.active ? "page" : undefined}
-          className={cn("rounded-sm px-3 py-1 text-sm font-medium text-fg-muted hover:text-fg hover:no-underline",
+          className={cn("rounded-md px-3 py-1.5 text-sm font-semibold text-fg-muted hover:text-fg hover:no-underline",
             it.active && "bg-surface text-fg shadow-card")}>
           {it.label}
         </Link>
@@ -338,7 +339,7 @@ export function BarChart({ data, label }: { data: { key: string; value: number; 
   return (
     <div className="flex h-32 items-end gap-0.5 pt-2" role="img" aria-label={label}>
       {data.map((d) => (
-        <div key={d.key} title={d.title} className="min-w-0.5 flex-1 rounded-t-sm bg-primary opacity-80 hover:opacity-100"
+        <div key={d.key} title={d.title} className="min-w-0.5 flex-1 rounded-t-sm bg-primary opacity-85 transition-opacity hover:opacity-100"
           style={{ height: `${Math.max(d.value ? 2 : 0, (d.value / peak) * 100)}%` }} />
       ))}
     </div>
@@ -349,7 +350,7 @@ export function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md"
   const initials = name.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("") || "?";
   const sz = { sm: "size-7 text-xs", md: "size-9 text-sm", lg: "size-16 text-xl" }[size];
   return (
-    <span aria-hidden className={cn("inline-flex shrink-0 items-center justify-center rounded-full bg-primary-soft font-semibold text-primary", sz)}>
+    <span aria-hidden className={cn("inline-flex shrink-0 items-center justify-center rounded-full bg-primary font-bold text-primary-fg", sz)}>
       {initials}
     </span>
   );

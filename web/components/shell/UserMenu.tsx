@@ -26,18 +26,18 @@ export function UserMenu({ name, email, role, impersonating }: { name: string; e
         <Avatar name={name || email} />
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 z-40 mt-2 w-64 rounded-lg border border-border bg-surface p-1.5 shadow-pop">
+        <div role="menu" className="absolute right-0 z-40 mt-2 w-64 rounded-card border border-border bg-surface p-1.5 shadow-pop">
           <div className="flex items-center gap-3 px-2.5 py-2">
             <Avatar name={name || email} />
             <div className="min-w-0">
-              <div className="truncate font-medium">{name}</div>
+              <div className="truncate font-bold">{name}</div>
               <div className="truncate text-xs text-fg-muted">{email}</div>
             </div>
           </div>
           <div className="px-2.5 pb-2"><Badge status={role} /></div>
-          <div className="my-1 border-t border-border" />
+          <div className="my-1 border-t border-dashed border-line-dash" />
           <Link href="/account" role="menuitem" onClick={() => setOpen(false)}
-            className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-fg hover:bg-subtle hover:no-underline">
+            className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-fg hover:bg-subtle hover:text-fg hover:no-underline">
             <Settings className="size-4 text-fg-muted" aria-hidden /> Account settings
           </Link>
           <button type="button" role="menuitem" onClick={signOut}

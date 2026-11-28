@@ -20,7 +20,7 @@ const chrome = (f) => f.startsWith(`components${sep}shell${sep}`);
 
 const LEGACY = new Set(["card", "stack", "row", "muted", "hint", "notice", "badge", "grid2", "table-wrap", "num", "header", "tabs",
   "button", "secondary", "danger", "small", "spacer", "brand", "nav", "shell", "main", "stats", "stat", "bars", "bars-axis", "error", "check", "login"]);
-const TOKENS = new Set(["bg", "surface", "subtle", "border", "border-strong", "fg", "fg-muted", "fg-subtle", "primary", "primary-hover",
+const TOKENS = new Set(["bg", "shell", "surface", "line-dash", "primary-text", "ink", "ink-fg", "subtle", "border", "border-strong", "fg", "fg-muted", "fg-subtle", "primary", "primary-hover",
   "primary-fg", "primary-soft", "success", "success-soft", "warning", "warning-soft", "danger", "danger-soft", "info", "info-soft", "ring",
   "transparent", "current", "inherit"]);
 const COLOR_UTILS = ["bg", "text", "border", "border-t", "border-b", "border-l", "border-r", "border-x", "border-y", "ring", "outline",

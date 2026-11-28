@@ -126,7 +126,7 @@ export function Chat({ models, initialModel }: { models: ChatModel[]; initialMod
           {messages.length === 0 ? (
             <div className="grid h-full place-items-center py-16 text-center">
               <div>
-                <span className="mx-auto mb-3 grid size-12 place-items-center rounded-full bg-primary-soft text-primary"><Bot className="size-6" aria-hidden /></span>
+                <span className="mx-auto mb-3 grid size-12 place-items-center rounded-full bg-primary-soft text-primary-text"><Bot className="size-6" aria-hidden /></span>
                 <h2>Test a model</h2>
                 <p className="mt-1 text-sm text-fg-muted">Send a prompt to <code>{model || "a model"}</code> and watch it stream back.</p>
               </div>
@@ -164,7 +164,7 @@ function Message({ m, streaming }: { m: Msg; streaming: boolean }) {
     ? m.stats.completionTokens / Math.max(0.001, (m.stats.totalMs - m.stats.ttftMs) / 1000) : undefined;
   return (
     <li className="flex gap-3">
-      <span className={cn("grid size-7 shrink-0 place-items-center rounded-full", user ? "bg-subtle text-fg-muted" : "bg-primary-soft text-primary")}>
+      <span className={cn("grid size-7 shrink-0 place-items-center rounded-full", user ? "bg-subtle text-fg-muted" : "bg-primary-soft text-primary-text")}>
         {user ? <User className="size-4" aria-hidden /> : <Bot className="size-4" aria-hidden />}
       </span>
       <div className="min-w-0 flex-1">

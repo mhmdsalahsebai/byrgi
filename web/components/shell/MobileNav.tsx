@@ -14,8 +14,8 @@ export function MobileNav({ nav, footer }: { nav: Omit<ComponentProps<typeof Sid
       </button>
       {open && (
         <div className="fixed inset-0 z-50 flex">
-          <button type="button" aria-label="Close navigation" className="absolute inset-0 bg-fg/30" onClick={() => setOpen(false)} />
-          <div className="relative flex w-72 max-w-full flex-col gap-6 overflow-y-auto border-r border-border bg-surface p-4">
+          <button type="button" aria-label="Close navigation" className="absolute inset-0 bg-ink/30 backdrop-blur-sm" onClick={() => setOpen(false)} />
+          <div className="relative flex w-72 max-w-full flex-col gap-6 overflow-y-auto border-r border-border bg-shell p-4">
             <button type="button" onClick={() => setOpen(false)} aria-label="Close navigation"
               className="inline-flex size-9 items-center justify-center self-end rounded-md text-fg-muted hover:bg-subtle">
               <X className="size-5" aria-hidden />
