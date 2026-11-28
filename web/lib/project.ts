@@ -28,3 +28,13 @@ export async function loadProject(slug: string, envParam?: string): Promise<Proj
     base: `/projects/${encodeURIComponent(slug)}`,
   };
 }
+
+/**
+ * The project the dashboard opens when the URL names none: on "/" the user's
+ * default project wins (it is the one they asked to land in); elsewhere the
+ * last project used keeps continuity, then the default, then the first.
+ */
+export function selectedProject(projects: Project[], opts: { last?: string; preferred?: string | null; landing?: boolean }): Project | undefined {
+  const find = (slug?: string | null) => (slug ? projects.find((p) => p.slug === slug) : undefined);
+  return (opts.landing ? find(opts.preferred) ?? find(opts.last) : find(opts.last) ?? find(opts.preferred)) ?? projects[0];
+}

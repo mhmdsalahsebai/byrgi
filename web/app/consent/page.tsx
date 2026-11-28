@@ -3,7 +3,8 @@ import { redirect } from "next/navigation";
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { auth } from "@/lib/auth";
 import { requireSession } from "@/lib/authz";
-import { Logo } from "@/components/Brand";
+import { Brand } from "@/components/Brand";
+import { AuthFrame } from "@/components/ui/Scenery";
 import { ConsentButtons } from "@/components/auth/ConsentButtons";
 import { Avatar, Notice } from "@/components/ui";
 
@@ -43,18 +44,13 @@ export default async function ConsentPage({ searchParams }: { searchParams: Prom
   const scopes = (sp.scope ?? "").split(" ").filter(Boolean);
 
   return (
-    <div className="grid min-h-screen place-items-center bg-subtle px-4 py-12">
-      <div className="w-full max-w-md">
-        <div className="mb-6 flex items-center justify-center gap-2.5">
-          <Logo className="size-9" />
-          <span className="text-xl font-semibold tracking-tight">Byrgi</span>
-        </div>
-        <div className="flex flex-col gap-5 rounded-lg border border-border bg-surface p-6 shadow-card">
+    <AuthFrame brand={<Brand />}>
+        <div className="flex flex-col gap-6">
           <div>
-            <h1><span className="text-primary-text">{clientName}</span> wants to access Byrgi</h1>
+            <h1><span className="text-accent-text">{clientName}</span> wants to access Byrgi</h1>
             {clientUri && <p className="mt-1 text-sm text-fg-muted">{clientUri}</p>}
           </div>
-          <div className="flex items-center gap-3 rounded-md border border-border p-3">
+          <div className="flex items-center gap-3 rounded-lg border border-border p-3">
             <Avatar name={session.user.name || session.user.email} />
             <div className="min-w-0">
               <div className="font-medium">{session.user.name}</div>
@@ -66,7 +62,7 @@ export default async function ConsentPage({ searchParams }: { searchParams: Prom
             <ul className="flex flex-col gap-2 text-sm">
               {scopes.map((s) => (
                 <li key={s} className="flex items-start gap-2">
-                  <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary" />
+                  <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-accent" />
                   <span>{SCOPES[s] ?? s}</span>
                 </li>
               ))}
@@ -77,7 +73,6 @@ export default async function ConsentPage({ searchParams }: { searchParams: Prom
           </Notice>
           <ConsentButtons />
         </div>
-      </div>
-    </div>
+    </AuthFrame>
   );
 }

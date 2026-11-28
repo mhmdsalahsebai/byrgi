@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { LogOut, Settings } from "lucide-react";
+import { CaretUpDown, Gear, SignOut } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import { Avatar, Badge } from "@/components/ui";
@@ -22,27 +22,28 @@ export function UserMenu({ name, email, role, impersonating }: { name: string; e
   return (
     <div className="relative" ref={ref}>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="menu"
-        className="flex items-center gap-2 rounded-full p-0.5 hover:bg-subtle">
+        className="flex w-full items-center gap-3 rounded-md p-2 text-left transition-colors hover:bg-subtle">
         <Avatar name={name || email} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-fg">{name || email}</span>
+          <span className="block truncate text-xs text-fg-subtle">{email}</span>
+        </span>
+        <CaretUpDown className="size-4 shrink-0 text-fg-subtle" aria-hidden />
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 z-40 mt-2 w-64 rounded-card border border-border bg-surface p-1.5 shadow-pop">
-          <div className="flex items-center gap-3 px-2.5 py-2">
-            <Avatar name={name || email} />
-            <div className="min-w-0">
-              <div className="truncate font-bold">{name}</div>
-              <div className="truncate text-xs text-fg-muted">{email}</div>
-            </div>
+        <div role="menu" className="absolute inset-x-0 bottom-full z-40 mb-2 rounded-card border border-border bg-surface p-1.5 shadow-pop">
+          <div className="flex items-center justify-between gap-2 px-2.5 py-2">
+            <span className="text-xs font-medium text-fg-subtle">Signed in as</span>
+            <Badge status={role} />
           </div>
-          <div className="px-2.5 pb-2"><Badge status={role} /></div>
-          <div className="my-1 border-t border-dashed border-line-dash" />
+          <div className="my-1 border-t border-border" />
           <Link href="/account" role="menuitem" onClick={() => setOpen(false)}
             className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-fg hover:bg-subtle hover:text-fg hover:no-underline">
-            <Settings className="size-4 text-fg-muted" aria-hidden /> Account settings
+            <Gear className="size-4 text-fg-muted" aria-hidden /> Account settings
           </Link>
           <button type="button" role="menuitem" onClick={signOut}
             className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm text-danger hover:bg-danger-soft">
-            <LogOut className="size-4" aria-hidden /> {impersonating ? "Stop impersonating" : "Sign out"}
+            <SignOut className="size-4" aria-hidden /> {impersonating ? "Stop impersonating" : "Sign out"}
           </button>
         </div>
       )}

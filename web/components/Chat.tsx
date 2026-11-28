@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Bot, RotateCcw, Square, User } from "lucide-react";
+import { ArrowCounterClockwise, ArrowUp, Robot, Square, User } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { Button, Card, ErrorText, Field, Input, Pill, Select, Textarea, cn } from "@/components/ui";
 
@@ -116,7 +116,7 @@ export function Chat({ models, initialModel }: { models: ChatModel[]; initialMod
           </Field>
         </div>
         <Button type="button" variant="secondary" onClick={() => { setMessages([]); setError(""); }} disabled={busy || messages.length === 0}>
-          <RotateCcw className="size-3.5" aria-hidden /> New conversation
+          <ArrowCounterClockwise className="size-3.5" aria-hidden /> New conversation
         </Button>
         <p className="text-xs text-fg-muted">Requests go through the gateway and count toward usage, tagged with your account.</p>
       </Card>
@@ -126,7 +126,7 @@ export function Chat({ models, initialModel }: { models: ChatModel[]; initialMod
           {messages.length === 0 ? (
             <div className="grid h-full place-items-center py-16 text-center">
               <div>
-                <span className="mx-auto mb-3 grid size-12 place-items-center rounded-full bg-primary-soft text-primary-text"><Bot className="size-6" aria-hidden /></span>
+                <span className="mx-auto mb-3 grid size-12 place-items-center rounded-full bg-accent-soft text-accent-text"><Robot className="size-6" aria-hidden /></span>
                 <h2>Test a model</h2>
                 <p className="mt-1 text-sm text-fg-muted">Send a prompt to <code>{model || "a model"}</code> and watch it stream back.</p>
               </div>
@@ -164,8 +164,8 @@ function Message({ m, streaming }: { m: Msg; streaming: boolean }) {
     ? m.stats.completionTokens / Math.max(0.001, (m.stats.totalMs - m.stats.ttftMs) / 1000) : undefined;
   return (
     <li className="flex gap-3">
-      <span className={cn("grid size-7 shrink-0 place-items-center rounded-full", user ? "bg-subtle text-fg-muted" : "bg-primary-soft text-primary-text")}>
-        {user ? <User className="size-4" aria-hidden /> : <Bot className="size-4" aria-hidden />}
+      <span className={cn("grid size-7 shrink-0 place-items-center rounded-full", user ? "bg-subtle text-fg-muted" : "bg-accent-soft text-accent-text")}>
+        {user ? <User className="size-4" aria-hidden /> : <Robot className="size-4" aria-hidden />}
       </span>
       <div className="min-w-0 flex-1">
         <div className="mb-1 text-xs font-medium text-fg-muted">{user ? "You" : "Assistant"}</div>
@@ -178,7 +178,7 @@ function Message({ m, streaming }: { m: Msg; streaming: boolean }) {
         {streaming && !m.content && !m.reasoning && <Waiting />}
         <div className="leading-relaxed break-words whitespace-pre-wrap">
           {m.content}
-          {streaming && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-primary align-text-bottom" />}
+          {streaming && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-accent align-text-bottom" />}
         </div>
         {m.error && <p className="mt-2 text-sm text-danger">{m.error}</p>}
         {!user && !streaming && m.stats && !m.error && (

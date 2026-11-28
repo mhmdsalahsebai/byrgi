@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { api, type Secret } from "@/lib/api";
 import { ConfirmButton, DeleteEnvironmentButton, EnvironmentForm, SecretForm } from "@/components/Forms";
+import { CreateButton } from "@/components/ui/Modal";
 import { Card, EmptyRow, Hidden, PageHeader, Pill, Table, Td, Th, THead, Tr, ago } from "@/components/ui";
 import { can } from "@/lib/authz";
 import { loadProject } from "@/lib/project";
@@ -25,8 +26,11 @@ export default async function ProjectSettings({ params, searchParams }: Props) {
       <PageHeader title="Environments & secrets"
         description={`Environments split ${ctx.project.name} into isolated copies (for example production and staging), each with its own services, network and secrets.`} />
 
-      <Card title="Environments" flush>
-        {canEnvs && <div className="px-5 pb-5"><EnvironmentForm project={slug} envs={ctx.envs.map((e) => e.name)} /></div>}
+      <Card title="Environments" flush actions={canEnvs && (
+        <CreateButton label="New environment" size="sm" title="Create an environment" description={`An isolated copy of ${ctx.project.name} with its own services, network and secrets.`}>
+          <EnvironmentForm project={slug} envs={ctx.envs.map((e) => e.name)} />
+        </CreateButton>
+      )}>
         <Table>
           <THead><tr><Th>Name</Th><Th num>Services</Th><Th num>Secrets</Th><Th num>Scoped keys</Th><Th>Created</Th><Th /></tr></THead>
           <tbody>
@@ -48,8 +52,12 @@ export default async function ProjectSettings({ params, searchParams }: Props) {
       </Card>
 
       <Card title={<>Secrets in <code>{ctx.env}</code></>} flush
-        description="Referenced by services in this environment (app secrets, model HF tokens, MCP server credentials). Switch the environment in the sidebar to edit another one.">
-        {canSecrets && <div className="px-5 pb-5"><SecretForm project={slug} env={ctx.env} /></div>}
+        description="Referenced by services in this environment (app secrets, model HF tokens, MCP server credentials). Switch the environment in the top bar to edit another one."
+        actions={canSecrets && (
+          <CreateButton label="Add secret" size="sm" title={<>Add a secret to <code>{ctx.env}</code></>}>
+            <SecretForm project={slug} env={ctx.env} />
+          </CreateButton>
+        )}>
         <Table>
           <THead><tr><Th>Name</Th><Th>Updated</Th><Th /></tr></THead>
           <tbody>

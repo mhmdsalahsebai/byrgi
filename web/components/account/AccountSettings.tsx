@@ -1,9 +1,11 @@
 "use client";
 
-import { Check, Copy, KeyRound, Laptop, Trash2, X } from "lucide-react";
+import { Check, Copy, Key, Laptop, Trash, X } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useTransition, type ReactNode } from "react";
+import { setDefaultProject } from "@/app/(dash)/actions";
 import { authClient } from "@/lib/auth-client";
+import { CreateButton, ModalActions, useModal } from "@/components/ui/Modal";
 import {
   Avatar, Badge, Button, Checkbox, CodeBlock, EmptyRow, ErrorText, Field, FieldStatus, Input, Notice, Pill, QrCode, Section, Select,
   Table, Td, Th, THead, Tr, ago, cn,
@@ -39,10 +41,11 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-export function AccountSettings({ me }: { me: Me }) {
+export function AccountSettings({ me, projects, defaultProject }: { me: Me; projects: { slug: string; name: string }[]; defaultProject: string }) {
   return (
     <div className="rounded-lg border border-border bg-surface px-6 shadow-card">
       <ProfileSection me={me} />
+      <DefaultProjectSection projects={projects} defaultProject={defaultProject} />
       <PasswordSection />
       <TwoFactorSection enabled={me.twoFactorEnabled} />
       <ApiKeysSection />
@@ -239,41 +242,15 @@ type ApiKeyRow = { id: string; name: string | null; start: string | null; prefix
 function ApiKeysSection() {
   const load = useCallback(() => authClient.apiKey.list() as Promise<Res<{ apiKeys: ApiKeyRow[] }>>, []);
   const { data, error: loadError, reload } = useLoad(load);
-  const [created, setCreated] = useState("");
-  const [error, setError] = useState("");
-  const [pending, setPending] = useState(false);
   const keys = data?.apiKeys ?? [];
   return (
     <Section title="API keys" description="Personal keys for the Byrgi dashboard API, for example the playground chat endpoint. A key acts as you, limited to chat, at 60 requests a minute.">
-      <form className="flex flex-wrap items-end gap-2" onSubmit={async (e) => {
-        e.preventDefault();
-        const f = new FormData(e.currentTarget);
-        const days = Number(f.get("days"));
-        setPending(true);
-        setError("");
-        const { data, error } = await authClient.apiKey.create({ name: String(f.get("name")).trim(), expiresIn: days ? days * 86400 : undefined });
-        setPending(false);
-        if (error) return setError(msg(error));
-        setCreated((data as { key: string }).key);
-        e.currentTarget.reset();
-        reload();
-      }}>
-        <Field label="Name" className="min-w-40 flex-1"><Input name="name" required maxLength={64} placeholder="ci-smoke-test" /></Field>
-        <Field label="Expires" className="w-36">
-          <Select name="days" defaultValue="90">
-            <option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option><option value="0">Never</option>
-          </Select>
-        </Field>
-        <Button disabled={pending}><KeyRound className="size-3.5" aria-hidden /> Create key</Button>
-      </form>
-      <ErrorText>{error || loadError}</ErrorText>
-      {created && (
-        <Notice tone="success" title="Copy this key now. It is shown only once." className="mb-0" actions={<CopyButton text={created} />}>
-          <CodeBlock className="mt-2">{created}</CodeBlock>
-          <CodeBlock className="mt-2">{`curl -N ${typeof window === "undefined" ? "" : window.location.origin}/api/chat -H "x-api-key: ${created}" \\
-  -H "Content-Type: application/json" -d '{"model":"<project>/<model>","messages":[{"role":"user","content":"Hello"}]}'`}</CodeBlock>
-        </Notice>
-      )}
+      <div className="flex justify-end">
+        <CreateButton label="New key" size="sm" title="Create a personal API key" description="The key is shown once.">
+          <CreatePersonalKey onCreated={reload} />
+        </CreateButton>
+      </div>
+      <ErrorText>{loadError}</ErrorText>
       <div className="overflow-hidden rounded-md border border-border">
         <Table>
           <THead><tr><Th>Name</Th><Th>Key</Th><Th>Last used</Th><Th>Expires</Th><Th /></tr></THead>
@@ -287,7 +264,7 @@ function ApiKeysSection() {
                 <Td>
                   <Button type="button" variant="danger" size="sm" aria-label={`Delete ${k.name}`}
                     onClick={async () => { await authClient.apiKey.delete({ keyId: k.id }); reload(); }}>
-                    <Trash2 className="size-3.5" aria-hidden />
+                    <Trash className="size-3.5" aria-hidden />
                   </Button>
                 </Td>
               </Tr>
@@ -296,6 +273,68 @@ function ApiKeysSection() {
           </tbody>
         </Table>
       </div>
+    </Section>
+  );
+}
+
+function CreatePersonalKey({ onCreated }: { onCreated: () => void }) {
+  const { close } = useModal();
+  const [created, setCreated] = useState("");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  if (created) {
+    return (
+      <div className="flex flex-col gap-3">
+        <Notice tone="success" title="Copy this key now. It is shown only once." className="mb-0" actions={<CopyButton text={created} />} />
+        <CodeBlock>{created}</CodeBlock>
+        <CodeBlock>{`curl -N ${typeof window === "undefined" ? "" : window.location.origin}/api/chat -H "x-api-key: ${created}" \\
+  -H "Content-Type: application/json" -d '{"model":"<project>/<model>","messages":[{"role":"user","content":"Hello"}]}'`}</CodeBlock>
+        <div className="flex justify-end"><Button type="button" onClick={close}>Done</Button></div>
+      </div>
+    );
+  }
+  return (
+    <form className="flex flex-col gap-4" onSubmit={async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.currentTarget);
+      const days = Number(f.get("days"));
+      setPending(true);
+      setError("");
+      const { data, error } = await authClient.apiKey.create({ name: String(f.get("name")).trim(), expiresIn: days ? days * 86400 : undefined });
+      setPending(false);
+      if (error) return setError(msg(error));
+      setCreated((data as { key: string }).key);
+      onCreated();
+    }}>
+      <Field label="Name"><Input name="name" required maxLength={64} placeholder="ci-smoke-test" autoFocus /></Field>
+      <Field label="Expires">
+        <Select name="days" defaultValue="90">
+          <option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option><option value="0">Never</option>
+        </Select>
+      </Field>
+      <ErrorText>{error}</ErrorText>
+      <ModalActions><Button disabled={pending}><Key className="size-3.5" aria-hidden /> Create key</Button></ModalActions>
+    </form>
+  );
+}
+
+// ---------- Default project ----------
+
+function DefaultProjectSection({ projects, defaultProject }: { projects: { slug: string; name: string }[]; defaultProject: string }) {
+  const [value, setValue] = useState(defaultProject);
+  const [pending, startTransition] = useTransition();
+  const [saved, setSaved] = useState(false);
+  return (
+    <Section title="Default project" description="Opened automatically when you sign in or go to the home page. Without one, the dashboard opens the project you used last.">
+      <form className="flex flex-col gap-4" action={(f) => startTransition(async () => { await setDefaultProject(f); setSaved(true); })}>
+        <Field label="Project" status={saved && !pending ? <FieldStatus tone="success">Saved</FieldStatus> : undefined}>
+          <Select name="project" value={value} onChange={(e) => { setValue(e.target.value); setSaved(false); }} disabled={projects.length === 0}>
+            <option value="">No default (last used)</option>
+            {projects.map((p) => <option key={p.slug} value={p.slug}>{p.name} ({p.slug})</option>)}
+          </Select>
+        </Field>
+        <div className="flex justify-end"><Button disabled={pending || value === defaultProject && !saved}>{pending ? "Saving…" : "Save"}</Button></div>
+      </form>
     </Section>
   );
 }

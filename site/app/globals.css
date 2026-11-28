@@ -119,3 +119,26 @@ body {
 .prose td { padding: 10px 14px 10px 0; border-bottom: 1px solid var(--c-border); color: var(--c-muted); vertical-align: top; }
 .prose blockquote { border-left: 2px solid var(--c-accent); padding: 2px 0 2px 16px; }
 .prose blockquote p { color: var(--c-fg); }
+
+/* Heading anchors: the heading is the link; a # appears on hover. */
+.prose .heading-anchor { color: inherit; text-decoration: none; }
+.prose .heading-anchor::after {
+  content: "#"; margin-left: 0.4em; color: var(--c-faint); opacity: 0; transition: opacity 0.15s;
+}
+.prose .heading-anchor:hover::after, .prose .heading-anchor:focus-visible::after { opacity: 1; }
+
+/* Code blocks with a language label and copy button. */
+.prose .code-block {
+  background: #0f0d18; border: 1px solid var(--c-border); border-radius: 14px; overflow: hidden;
+}
+.prose .code-block figcaption {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 6px 8px 6px 16px; border-bottom: 1px solid rgb(255 255 255 / 0.07);
+  font-family: var(--font-mono); font-size: 11.5px; color: #8d89a0; text-transform: lowercase;
+}
+.prose .code-block figcaption button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px;
+  font-family: var(--font-sans); font-size: 12px; color: #a9a5bb; transition: background 0.15s, color 0.15s;
+}
+.prose .code-block figcaption button:hover { background: rgb(255 255 255 / 0.07); color: #fff; }
+.prose .code-block pre { border: 0; border-radius: 0; margin: 0; }

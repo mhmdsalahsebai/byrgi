@@ -1,3 +1,4 @@
+import { Toc } from "@/components/docs/Toc";
 import { DocsMobileNav, DocsPager, DocsSidebar } from "@/components/DocsNav";
 import { Footer } from "@/components/Footer";
 import { Nav } from "@/components/Nav";
@@ -15,6 +16,9 @@ export default function DocsLayout({ children }: { children: React.ReactNode }) 
             <DocsPager />
           </div>
         </main>
+        <aside className="sticky top-16 hidden h-[calc(100dvh-4rem)] w-52 shrink-0 overflow-y-auto py-14 xl:block">
+          <Toc />
+        </aside>
       </div>
       <Footer />
     </>

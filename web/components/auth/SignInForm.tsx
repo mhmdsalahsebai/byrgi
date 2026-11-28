@@ -41,7 +41,7 @@ export function SignInForm() {
 
   if (step !== "password") {
     return (
-      <form className="flex flex-col gap-4" onSubmit={(e) => {
+      <form className="flex flex-col gap-5" onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
         const code = String(f.get("code") ?? "").trim();
@@ -52,7 +52,7 @@ export function SignInForm() {
       }}>
         <div>
           <h1>Two-step verification</h1>
-          <p className="mt-1 text-fg-muted">
+          <p className="mt-3 mb-2 text-base text-fg-muted">
             {step === "totp" ? "Enter the 6-digit code from your authenticator app." : "Enter one of your backup codes. Each code works once."}
           </p>
         </div>
@@ -71,7 +71,7 @@ export function SignInForm() {
   }
 
   return (
-    <form className="flex flex-col gap-4" onSubmit={(e) => {
+    <form className="flex flex-col gap-5" onSubmit={(e) => {
       e.preventDefault();
       const f = new FormData(e.currentTarget);
       run(() => authClient.signIn.email({
@@ -82,7 +82,7 @@ export function SignInForm() {
     }}>
       <div>
         <h1>Sign in</h1>
-        <p className="mt-1 text-fg-muted">Manage models, agents and tools on your own servers.</p>
+        <p className="mt-3 mb-2 text-base text-fg-muted">Manage models, agents and tools on your own servers.</p>
       </div>
       <Field label="Email">
         <Input name="email" type="email" autoComplete="username" autoFocus required placeholder="you@example.com" />

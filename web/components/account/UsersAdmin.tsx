@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import { ROLES, type Role } from "@/lib/permissions";
-import { Avatar, Badge, Button, Card, EmptyRow, ErrorText, Field, Grid, Input, Notice, Pill, Select, Sub, Table, Td, Th, THead, Tr, ago } from "@/components/ui";
+import { Avatar, Badge, Button, Card, EmptyRow, ErrorText, Field, Input, Notice, Pill, Select, Sub, Table, Td, Th, THead, Tr, ago } from "@/components/ui";
+import { CreateButton, ModalActions, useModal } from "@/components/ui/Modal";
 import { PasswordRules } from "./AccountSettings";
 
 export type UserRow = {
@@ -29,7 +30,6 @@ export function UsersAdmin({ users, meId }: { users: UserRow[]; meId: string }) 
 
   return (
     <>
-      <CreateUser onCreated={() => router.refresh()} />
       {error && <Notice tone="danger">{error}</Notice>}
       <Card title={`Users (${users.length})`} flush>
         <Table>
@@ -97,11 +97,21 @@ export function UsersAdmin({ users, meId }: { users: UserRow[]; meId: string }) 
   );
 }
 
-function CreateUser({ onCreated }: { onCreated: () => void }) {
-  const [pw, setPw] = useState("");
-  const [state, setState] = useState<{ pending?: boolean; error?: string; done?: string }>({});
+/** "Add user" button for the page header; the form opens in a modal. */
+export function AddUserButton() {
   return (
-    <Card title="Add a user" description="Share the password with them over a safe channel; they can change it on their Account page.">
+    <CreateButton label="Add user" title="Add a user" description="Share the password with them over a safe channel; they can change it on their Account page.">
+      <CreateUser />
+    </CreateButton>
+  );
+}
+
+function CreateUser() {
+  const router = useRouter();
+  const { close } = useModal();
+  const [pw, setPw] = useState("");
+  const [state, setState] = useState<{ pending?: boolean; error?: string }>({});
+  return (
       <form className="flex flex-col gap-4" onSubmit={async (e) => {
         e.preventDefault();
         const form = e.currentTarget;
@@ -112,13 +122,11 @@ function CreateUser({ onCreated }: { onCreated: () => void }) {
           name: String(f.get("name")).trim(), email, password: pw, role: String(f.get("role")) as Role,
         });
         if (error) return setState({ error: error.message || "Could not create the user." });
-        setState({ done: email });
-        setPw("");
         form.reset();
-        onCreated();
+        close();
+        router.refresh();
       }}>
-        <Grid className="lg:grid-cols-4">
-          <Field label="Name"><Input name="name" required maxLength={100} /></Field>
+          <Field label="Name"><Input name="name" required maxLength={100} autoFocus /></Field>
           <Field label="Email"><Input name="email" type="email" required autoComplete="off" /></Field>
           <Field label="Password" status={<PasswordRules password={pw} />}>
             <Input type="password" value={pw} onChange={(e) => setPw(e.target.value)} required minLength={12} maxLength={128} autoComplete="new-password" />
@@ -126,11 +134,8 @@ function CreateUser({ onCreated }: { onCreated: () => void }) {
           <Field label="Role">
             <Select name="role" defaultValue="viewer">{ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}: {r.about}</option>)}</Select>
           </Field>
-        </Grid>
         <ErrorText>{state.error}</ErrorText>
-        {state.done && <p className="text-sm text-success">Created {state.done}.</p>}
-        <div><Button disabled={state.pending}>{state.pending ? "Creating…" : "Add user"}</Button></div>
+        <ModalActions><Button disabled={state.pending}>{state.pending ? "Creating…" : "Add user"}</Button></ModalActions>
       </form>
-    </Card>
   );
 }

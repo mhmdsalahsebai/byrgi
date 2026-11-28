@@ -1,6 +1,6 @@
-export type DocLink = { href: string; title: string };
+export type DocLink = { href: string; title: string; section: string };
 
-export const docsNav: { section: string; items: DocLink[] }[] = [
+const nav: { section: string; items: Omit<DocLink, "section">[] }[] = [
   {
     section: "Getting started",
     items: [
@@ -27,5 +27,10 @@ export const docsNav: { section: string; items: DocLink[] }[] = [
     ],
   },
 ];
+
+export const docsNav: { section: string; items: DocLink[] }[] = nav.map((s) => ({
+  section: s.section,
+  items: s.items.map((i) => ({ ...i, section: s.section })),
+}));
 
 export const docsFlat: DocLink[] = docsNav.flatMap((s) => s.items);

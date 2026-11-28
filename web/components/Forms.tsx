@@ -1,72 +1,125 @@
 "use client";
 
-import { useActionState, useState, type ComponentProps } from "react";
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect, useState, type ComponentProps } from "react";
 import {
-  addServer, allowMcpServer, createApiKey, createEnvironment, createProject, deleteEnvironment, deploy, setSecret, type FormState,
+  addServer, allowMcpServer, createApiKey, createEnvironment, createProject, deleteEnvironment, deploy, setDomain, setSecret, type FormState,
 } from "@/app/(dash)/actions";
 import type { CatalogServer, Provider } from "@/lib/api";
 import {
   Button, ButtonLink, Card, Checkbox, ChoiceCards, CodeBlock, ErrorText, Field, Grid, Hidden, Inline, Input, Notice, Select, Textarea,
 } from "@/components/ui";
+import { ModalActions, useModal } from "@/components/ui/Modal";
 
 const empty: FormState = {};
 
+/** Closes the surrounding modal once the action succeeds. */
+function useCloseOnSuccess(state: FormState) {
+  const { close } = useModal();
+  useEffect(() => { if (state.result) close(); }, [state, close]);
+}
+
+/** Create-a-server form, shown in a modal (see CreateButton). */
 export function AddServerForm() {
   const [state, action, pending] = useActionState(addServer, empty);
+  const { close } = useModal();
+  if (state.result) {
+    return (
+      <div className="flex flex-col gap-4">
+        <p>
+          Run this as root on the new server. The token works once and expires in 24 hours. The installer checks Docker, the NVIDIA
+          driver, CUDA and the Container Toolkit, then installs the agent and Traefik.
+        </p>
+        <CodeBlock>{state.result.command}</CodeBlock>
+        <p className="text-xs text-fg-muted">Add <code>--acme-email you@example.com</code> to get Let&apos;s Encrypt certificates for public domains.</p>
+        <div className="flex justify-end"><Button type="button" onClick={close}>Done</Button></div>
+      </div>
+    );
+  }
   return (
-    <Card title="Add a server" description="Creates a one-time install command for a GPU or CPU machine.">
-      <form action={action} className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-end gap-2">
-          <Field label="Server name" className="w-64">
-            <Input name="name" placeholder="gpu-1" pattern="[a-z0-9][a-z0-9\-]{0,38}" required />
-          </Field>
-          <Button disabled={pending}>{pending ? "Creating…" : "Create install command"}</Button>
-        </div>
-        <ErrorText>{state.error}</ErrorText>
-        {state.result && (
-          <div className="flex flex-col gap-3">
-            <p>
-              Run this as root on the new server. The token works once and expires in 24 hours. The installer checks Docker, the NVIDIA
-              driver, CUDA and the Container Toolkit, then installs the agent and Traefik.
-            </p>
-            <CodeBlock>{state.result.command}</CodeBlock>
-            <p className="text-xs text-fg-muted">Add <code>--acme-email you@example.com</code> to get Let&apos;s Encrypt certificates for public domains.</p>
-          </div>
-        )}
-      </form>
-    </Card>
+    <form action={action} className="flex flex-col gap-4">
+      <Field label="Server name" hint="lowercase letters, digits and dashes">
+        <Input name="name" placeholder="gpu-1" pattern="[a-z0-9][a-z0-9\-]{0,38}" required autoFocus />
+      </Field>
+      <ErrorText>{state.error}</ErrorText>
+      <ModalActions><Button disabled={pending}>{pending ? "Creating…" : "Create install command"}</Button></ModalActions>
+    </form>
   );
 }
 
-export function CreateProjectForm() {
-  const [state, action, pending] = useActionState(createProject, empty);
+export function DomainForm({ id, domain, placeholder }: { id: string; domain?: string; placeholder: string }) {
+  const [state, action, pending] = useActionState(setDomain, empty);
   return (
-    <Card title="New project">
-      <form action={action} className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-end gap-2">
-          <Field label="Slug" className="w-56"><Input name="slug" placeholder="my-project" pattern="[a-z0-9][a-z0-9\-]{0,38}" required /></Field>
-          <Field label="Name" hint="optional" className="w-64"><Input name="name" placeholder="My project" /></Field>
-          <Button disabled={pending}>Create</Button>
-        </div>
-        <ErrorText>{state.error}</ErrorText>
-      </form>
-    </Card>
+    <form action={action} className="flex flex-col gap-2">
+      <Hidden name="id" value={id} />
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Public domain" hint="saving deploys a new release; leave empty to remove" className="w-full sm:w-96">
+          <Input name="domain" defaultValue={domain ?? ""} placeholder={placeholder} autoCapitalize="none" spellCheck={false}
+            pattern="([a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}" />
+        </Field>
+        <Button variant="secondary" disabled={pending}>{pending ? "Saving…" : "Save domain"}</Button>
+      </div>
+      <ErrorText>{state.error}</ErrorText>
+      {state.result && (
+        <p className="text-xs text-fg-muted">
+          {state.result.domain
+            ? <>New release queued. Point a DNS A record for <code>{state.result.domain}</code> at the server&apos;s public IP.</>
+            : "New release queued without a public domain."}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** New-project form, in a modal or the welcome dialog. Opens the new project when it is created. */
+export function CreateProjectForm({ onboarding, defaultChecked = false, submitLabel = "Create project" }: {
+  onboarding?: boolean; defaultChecked?: boolean; submitLabel?: string;
+}) {
+  const [state, action, pending] = useActionState(createProject, empty);
+  const router = useRouter();
+  const { close } = useModal();
+  const v = state.values ?? {};
+  const [slug, setSlug] = useState(v.slug ?? "");
+  const [name, setName] = useState(v.name ?? "");
+  useEffect(() => {
+    if (!state.result?.slug) return;
+    close();
+    router.push(`/projects/${encodeURIComponent(state.result.slug)}`);
+  }, [state, close, router]);
+  // Suggest a slug from the name until the user edits the slug themself.
+  const [slugEdited, setSlugEdited] = useState(!!v.slug);
+  const suggested = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 39);
+  return (
+    <form action={action} className="flex flex-col gap-4">
+      {onboarding && <Hidden name="onboarding" value="1" />}
+      <Field label="Name"><Input name="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="My project" autoFocus /></Field>
+      <Field label="Slug" hint="used in URLs and model names; lowercase, digits, dashes">
+        <Input name="slug" value={slugEdited ? slug : suggested} onChange={(e) => { setSlugEdited(true); setSlug(e.target.value); }}
+          placeholder="my-project" pattern="[a-z0-9][a-z0-9\-]{0,38}" required autoCapitalize="none" spellCheck={false} />
+      </Field>
+      <Checkbox name="make_default" defaultChecked={defaultChecked} label="Make it my default project" hint="Opened automatically when you sign in. You can change it later on the Projects page." />
+      <ErrorText>{state.error}</ErrorText>
+      {onboarding ? (
+        <div className="flex justify-end"><Button disabled={pending}>{pending ? "Creating…" : submitLabel}</Button></div>
+      ) : (
+        <ModalActions><Button disabled={pending}>{pending ? "Creating…" : submitLabel}</Button></ModalActions>
+      )}
+    </form>
   );
 }
 
 export function SecretForm({ project, env }: { project: string; env: string }) {
   const [state, action, pending] = useActionState(setSecret, empty);
+  useCloseOnSuccess(state);
   return (
-    <form action={action} className="flex flex-col gap-3">
+    <form action={action} className="flex flex-col gap-4">
       <Hidden name="project" value={project} />
       <Hidden name="env" value={env} />
-      <div className="flex flex-wrap items-end gap-2">
-        <Field label="Name" className="w-48"><Input name="name" placeholder="HF_TOKEN" pattern="[A-Z_][A-Z0-9_]*" required /></Field>
-        <Field label="Value" className="min-w-48 flex-1"><Input name="value" type="password" required autoComplete="off" /></Field>
-        <Button disabled={pending}>Save</Button>
-      </div>
-      <p className="text-xs text-fg-muted">Saved in <strong>{env}</strong> only. Values are encrypted (AES-256-GCM) and can never be read back through the API.</p>
+      <Field label="Name" hint="UPPER_SNAKE_CASE"><Input name="name" placeholder="HF_TOKEN" pattern="[A-Z_][A-Z0-9_]*" required autoFocus /></Field>
+      <Field label="Value"><Input name="value" type="password" required autoComplete="off" /></Field>
+      <p className="text-xs text-fg-muted">Saved in <strong>{env}</strong> only. Values are encrypted (AES-256-GCM) and can never be read back through the API. Saving an existing name replaces its value.</p>
       <ErrorText>{state.error}</ErrorText>
+      <ModalActions><Button disabled={pending}>{pending ? "Saving…" : "Save secret"}</Button></ModalActions>
     </form>
   );
 }
@@ -92,12 +145,14 @@ const keyText: Record<string, { title: string; body: string }> = {
 
 const options = (xs: Opt[]) => xs.map((o) => <option key={o.value} value={o.value}>{o.label}</option>);
 
-export function DeployForm({ kind, projects, selected, servers, models = [], gateways = [], providers = [] }: {
+export function DeployForm({ kind, projects, selected, servers, models = [], gateways = [], providers = [], initial }: {
   /** Values are "<project>/<environment>". */
   kind: DeployKind; projects: Opt[]; selected?: string; servers: Opt[]; models?: Opt[]; gateways?: Opt[]; providers?: Provider[];
+  /** Prefilled field values, e.g. from a quick-start template. */
+  initial?: Record<string, string>;
 }) {
   const [state, action, pending] = useActionState(deploy, empty);
-  const v = state.values ?? {};
+  const v = state.values ?? initial ?? {};
   const [source, setSource] = useState(v.source ?? "huggingface");
   const [providerId, setProviderId] = useState(v.provider ?? providers[0]?.id ?? "");
   const provider = providers.find((p) => p.id === providerId);
@@ -302,6 +357,9 @@ export function DeployForm({ kind, projects, selected, servers, models = [], gat
             <Field label="Use models" hint="model service names, one per line; injects NAME_BASE_URL, NAME_API_KEY, NAME_MODEL">
               <Textarea name="models" defaultValue={v.models} placeholder="llm" className="min-h-14" />
             </Field>
+            <Field label="Volumes" hint="name:/path, one per line; kept across redeploys, scoped to the environment">
+              <Textarea name="volumes" defaultValue={v.volumes} placeholder="data:/app/data" className="min-h-14" />
+            </Field>
           </>
         )}
 
@@ -328,13 +386,29 @@ export function ApiKeyForm({ project, envs, env, models, disabled }: {
   const [state, action, pending] = useActionState(createApiKey, empty);
   const v = state.values ?? {};
   const [scopeEnv, setScopeEnv] = useState(v.environment ?? env);
-  if (disabled) return <Notice tone="warning" title="API keys are unavailable">{disabled}</Notice>;
+  const { close } = useModal();
+  if (disabled) return <Notice tone="warning" title="API keys are unavailable" className="mb-0">{disabled}</Notice>;
   const choices = models.filter((m) => !scopeEnv || m.environment === scopeEnv);
+  if (state.result?.key) {
+    return (
+      <div className="flex flex-col gap-4">
+        <Notice tone="success" title="Copy this key now. It is shown only once." className="mb-0" />
+        <CodeBlock>{state.result.key}</CodeBlock>
+        {state.result.base_url && (
+          <CodeBlock>{`curl ${state.result.base_url}/chat/completions \\
+  -H "Authorization: Bearer ${state.result.key}" -H "Content-Type: application/json" \\
+  -d '{"model":"${state.result.models.split(", ")[0] || `${project}/<model>`}","messages":[{"role":"user","content":"Hello"}]}'`}</CodeBlock>
+        )}
+        <span className="text-xs text-fg-muted">Can call now: {state.result.models || "nothing running yet; matching models are added automatically once they run"}</span>
+        <div className="flex justify-end"><Button type="button" onClick={close}>Done</Button></div>
+      </div>
+    );
+  }
   return (
     <form action={action} className="flex flex-col gap-4">
       <Hidden name="project" value={project} />
       <Grid>
-        <Field label="Name"><Input name="name" defaultValue={v.name} placeholder={`backend-${env}`} maxLength={64} required /></Field>
+        <Field label="Name"><Input name="name" defaultValue={v.name} placeholder={`backend-${env}`} maxLength={64} required autoFocus /></Field>
         <Field label="Environment" hint="which models the key reaches">
           <Select name="environment" value={scopeEnv} onChange={(e) => setScopeEnv(e.target.value)}>
             <option value="">All environments</option>
@@ -369,20 +443,7 @@ export function ApiKeyForm({ project, envs, env, models, disabled }: {
         )}
       </fieldset>
       <ErrorText>{state.error}</ErrorText>
-      {state.result?.key && (
-        <Notice tone="success" title="Copy this key now. It is shown only once." className="mb-0">
-          <div className="mt-2 flex flex-col gap-2">
-            <CodeBlock>{state.result.key}</CodeBlock>
-            {state.result.base_url && (
-              <CodeBlock>{`curl ${state.result.base_url}/chat/completions \\
-  -H "Authorization: Bearer ${state.result.key}" -H "Content-Type: application/json" \\
-  -d '{"model":"${state.result.models.split(", ")[0] || `${project}/<model>`}","messages":[{"role":"user","content":"Hello"}]}'`}</CodeBlock>
-            )}
-            <span className="text-xs text-fg-muted">Can call now: {state.result.models || "nothing running yet; matching models are added automatically once they run"}</span>
-          </div>
-        </Notice>
-      )}
-      <div><Button disabled={pending}>{pending ? "Creating…" : "Create key"}</Button></div>
+      <ModalActions><Button disabled={pending}>{pending ? "Creating…" : "Create key"}</Button></ModalActions>
     </form>
   );
 }
@@ -454,26 +515,20 @@ export function AllowMcpForm({ gateway, server, secrets, current }: {
 
 export function EnvironmentForm({ project, envs }: { project: string; envs: string[] }) {
   const [state, action, pending] = useActionState(createEnvironment, empty);
+  useCloseOnSuccess(state);
   return (
-    <form action={action} className="flex flex-col gap-3">
+    <form action={action} className="flex flex-col gap-4">
       <Hidden name="project" value={project} />
-      <div className="flex flex-wrap items-end gap-2">
-        <Field label="Name" className="w-48"><Input name="name" placeholder="staging" pattern="[a-z0-9][a-z0-9\-]{0,20}" required /></Field>
-        <Field label="Copy secrets from" hint="optional" className="w-56">
-          <Select name="copy_secrets_from" defaultValue="">
-            <option value="">Start empty</option>
-            {envs.map((e) => <option key={e} value={e}>{e}</option>)}
-          </Select>
-        </Field>
-        <Button disabled={pending}>{pending ? "Creating…" : "Create environment"}</Button>
-      </div>
+      <Field label="Name" hint="lowercase, up to 21 characters"><Input name="name" placeholder="staging" pattern="[a-z0-9][a-z0-9\-]{0,20}" required autoFocus /></Field>
+      <Field label="Copy secrets from" hint="optional">
+        <Select name="copy_secrets_from" defaultValue="">
+          <option value="">Start empty</option>
+          {envs.map((e) => <option key={e} value={e}>{e}</option>)}
+        </Select>
+      </Field>
       <p className="text-xs text-fg-muted">Each environment has its own Docker network, secrets and services; model names get the environment in them (<code>{project}/&lt;env&gt;/&lt;service&gt;</code>).</p>
       <ErrorText>{state.error}</ErrorText>
-      {state.result && (
-        <Notice tone="success" className="mb-0">
-          Created <strong>{state.result.name}</strong>{Number(state.result.secrets_copied) > 0 && ` with ${state.result.secrets_copied} secret(s) copied`}.
-        </Notice>
-      )}
+      <ModalActions><Button disabled={pending}>{pending ? "Creating…" : "Create environment"}</Button></ModalActions>
     </form>
   );
 }

@@ -1,5 +1,6 @@
 import { api, num, type ApiKey, type Gateway, type ManagedModel } from "@/lib/api";
 import { ApiKeyForm, ConfirmButton } from "@/components/Forms";
+import { CreateButton } from "@/components/ui/Modal";
 import { Badge, Card, EmptyRow, Hidden, PageHeader, Sub, Table, Tabs, Td, Th, THead, Tr, ago } from "@/components/ui";
 import { can } from "@/lib/authz";
 import { loadProject } from "@/lib/project";
@@ -47,17 +48,16 @@ export default async function ProjectKeys({ params, searchParams }: Props) {
     <>
       <PageHeader title="API keys"
         description={<>Keys for the OpenAI-compatible gateway{gateway.public_url && <> at <code>{gateway.public_url.replace(/\/$/, "")}/v1</code></>}.
-          A key only reaches {ctx.project.name}&apos;s models: all of them, one environment&apos;s, or the ones you pick. Revoking takes effect immediately.</>} />
-
-      {canKeys && (
-        <Card title="Create an API key" description="Leave a limit empty for no limit. The key is shown once.">
-          <ApiKeyForm project={slug} env={ctx.env} envs={ctx.envs.map((e) => e.name)}
-            models={models.filter((m) => m.project === slug).map((m) => ({
-              name: m.gateway_model, environment: m.environment, running: m.gateway_status === "registered",
-            }))}
-            disabled={gateway.configured ? undefined : "Configure the LiteLLM gateway first (BYRGI_GATEWAY_URL and BYRGI_GATEWAY_MASTER_KEY)."} />
-        </Card>
-      )}
+          A key only reaches {ctx.project.name}&apos;s models: all of them, one environment&apos;s, or the ones you pick. Revoking takes effect immediately.</>}
+        actions={canKeys && (
+          <CreateButton label="New API key" title="Create an API key" modalSize="lg" description="Leave a limit empty for no limit. The key is shown once.">
+            <ApiKeyForm project={slug} env={ctx.env} envs={ctx.envs.map((e) => e.name)}
+              models={models.filter((m) => m.project === slug).map((m) => ({
+                name: m.gateway_model, environment: m.environment, running: m.gateway_status === "registered",
+              }))}
+              disabled={gateway.configured ? undefined : "Configure the LiteLLM gateway first (BYRGI_GATEWAY_URL and BYRGI_GATEWAY_MASTER_KEY)."} />
+          </CreateButton>
+        )} />
 
       <Card title="Keys" flush actions={keys.length > active.length && (
         <Tabs items={[{ href: tab(false), label: `Active (${active.length})`, active: !showAll }, { href: tab(true), label: `All (${keys.length})`, active: showAll }]} />

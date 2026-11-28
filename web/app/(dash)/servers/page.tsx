@@ -1,6 +1,7 @@
 import { api, gib, type Server } from "@/lib/api";
 import { purgeCache } from "../actions";
 import { AddServerForm } from "@/components/Forms";
+import { CreateButton } from "@/components/ui/Modal";
 import { Badge, Button, Card, DataList, Hidden, Notice, PageHeader, Table, Td, Th, THead, Tr, ago } from "@/components/ui";
 import AutoRefresh from "@/components/AutoRefresh";
 import { can } from "@/lib/authz";
@@ -12,9 +13,16 @@ export default async function ServersPage() {
   return (
     <>
       <AutoRefresh ms={5000} active={servers.length === 0 || servers.some((s) => s.status !== "online")} />
-      <PageHeader title="Servers" description="GPU and CPU machines running the Byrgi agent. You pick the server for each deployment." />
+      <PageHeader title="Servers" description="GPU and CPU machines running the Byrgi agent. You pick the server for each deployment."
+        actions={canAdd && (
+          <CreateButton label="Add server" title="Add a server" description="Creates a one-time install command for a GPU or CPU machine.">
+            <AddServerForm />
+          </CreateButton>
+        )} />
 
-      {canAdd && <AddServerForm />}
+      {servers.length === 0 && (
+        <Card title="No servers yet" description={canAdd ? "Add a server to get a one-line install command for a GPU or CPU machine." : "An operator or admin adds servers."} />
+      )}
 
       {servers.map((s) => {
         const c = s.capabilities;

@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
-import { ForbiddenError, requirePermission } from "@/lib/authz";
+import { auth } from "@/lib/auth";
+import { ForbiddenError, requirePermission, requireSession } from "@/lib/authz";
 import type { Permission } from "@/lib/permissions";
 
 export type FormState = { error?: string; code?: string; result?: Record<string, string>; values?: Record<string, string> };
@@ -32,16 +34,48 @@ export async function addServer(_: FormState, formData: FormData): Promise<FormS
 export async function createProject(_: FormState, formData: FormData): Promise<FormState> {
   const denied = await guard({ project: ["create"] });
   if (denied) return denied;
+  const slug = String(formData.get("slug") ?? "").trim();
   try {
     await api("/api/v1/projects", {
       method: "POST",
-      body: { slug: String(formData.get("slug") ?? "").trim(), name: String(formData.get("name") ?? "").trim() },
+      body: { slug, name: String(formData.get("name") ?? "").trim() },
     });
   } catch (e) {
-    return fail(e);
+    const values: Record<string, string> = {};
+    formData.forEach((v, k) => { if (typeof v === "string") values[k] = v; });
+    return { ...fail(e), values };
   }
+  if (formData.get("make_default") === "on") await savePrefs({ defaultProject: slug, onboarded: true });
+  else if (formData.get("onboarding") === "1") await savePrefs({ onboarded: true });
   revalidatePath("/", "layout"); // the project switcher lists it
-  return {};
+  return { result: { slug } };
+}
+
+// ---------- dashboard preferences (stored on the user) ----------
+
+async function savePrefs(body: { defaultProject?: string; onboarded?: boolean }) {
+  await auth.api.updateUser({ headers: await headers(), body });
+}
+
+/** Sets (or, with an empty slug, clears) the project opened on sign-in. */
+export async function setDefaultProject(formData: FormData) {
+  await requireSession();
+  const slug = String(formData.get("project") ?? "");
+  if (slug) {
+    const projects = await api<{ slug: string }[]>("/api/v1/projects");
+    if (!projects.some((p) => p.slug === slug)) return;
+  }
+  await savePrefs({ defaultProject: slug, onboarded: true });
+  revalidatePath("/", "layout");
+  const next = String(formData.get("next") ?? "");
+  if (next.startsWith("/") && !next.startsWith("//")) redirect(next);
+}
+
+/** Closes the welcome dialog for good without creating anything. */
+export async function finishOnboarding() {
+  await requireSession();
+  await savePrefs({ onboarded: true });
+  revalidatePath("/", "layout");
 }
 
 const projectPath = (slug: string) => `/projects/${encodeURIComponent(slug)}`;
@@ -61,7 +95,7 @@ export async function setSecret(_: FormState, formData: FormData): Promise<FormS
     return fail(e);
   }
   revalidatePath(projectPath(slug), "layout");
-  return {};
+  return { result: { name: String(formData.get("name")) } };
 }
 
 export async function deleteSecret(formData: FormData) {
@@ -188,6 +222,11 @@ export async function deploy(_: FormState, formData: FormData): Promise<FormStat
       env: pairs(formData.get("env")),
       secrets: pairs(formData.get("secrets")),
       models: lines(formData.get("models")),
+      // "name:/target", one per line: a Docker volume scoped to the project environment.
+      volumes: lines(formData.get("volumes")).map((l) => {
+        const i = l.indexOf(":");
+        return i > 0 ? { name: l.slice(0, i).trim(), target: l.slice(i + 1).trim() } : { name: l, target: "" };
+      }),
     };
   }
   let out: { service_id: string; api_key?: string; api_key_secret?: string };
@@ -219,6 +258,29 @@ export async function serviceAction(formData: FormData) {
   if (action !== "redeploy" && action !== "stop") return;
   await api(`/api/v1/services/${encodeURIComponent(id)}/${action}`, { method: "POST", body: {} });
   revalidatePath("/", "layout");
+}
+
+// Spec key in a release body for each driver that can have a public domain.
+const domainSpecKey: Record<string, string> = { app: "app", "model.vllm": "vllm", "agent.cagent": "agent" };
+
+// setDomain deploys a new release of the service with its latest spec and a
+// new public domain (empty removes it).
+export async function setDomain(_: FormState, formData: FormData): Promise<FormState> {
+  const denied = await guard({ service: ["manage"] });
+  if (denied) return denied;
+  const id = String(formData.get("id"));
+  const domain = String(formData.get("domain") ?? "").trim().toLowerCase();
+  try {
+    const svc = await api<{ driver: string; spec: Record<string, unknown> }>(`/api/v1/services/${encodeURIComponent(id)}`);
+    const key = domainSpecKey[svc.driver];
+    if (!key) return { error: "This kind of service has no public domain." };
+    if ((svc.spec.domain ?? "") === domain) return { error: "The domain is unchanged." };
+    await api(`/api/v1/services/${encodeURIComponent(id)}/releases`, { method: "POST", body: { [key]: { ...svc.spec, domain } } });
+  } catch (e) {
+    return fail(e);
+  }
+  revalidatePath(`/services/${id}`);
+  return { result: { domain } };
 }
 
 const optNum = (v: FormDataEntryValue | null) => Number(String(v ?? "").trim() || 0);

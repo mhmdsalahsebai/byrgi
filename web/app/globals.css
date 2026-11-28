@@ -1,9 +1,16 @@
 /*
- * Byrgi design system. Tokens live here and nowhere else.
+ * Byrgi design system, shared with the public site (site/app/globals.css).
+ * Tokens live here and nowhere else.
+ *
+ * Look: white canvas, near-black ink for primary actions (pill buttons),
+ * one violet accent for focus, selection, charts and active states, thin
+ * cool hairlines, Outfit for display type at regular weight, Inter for UI.
  *
  * Rules (enforced by `npm run lint:design`, which runs before every build):
  *  - Colors come only from the semantic tokens below. Tailwind's default
  *    palette is removed (`--color-*: initial`), so `bg-red-500` does not exist.
+ *  - Radii, shadows, font families and weights come only from the scales
+ *    below (no `rounded-xl`, `shadow-lg`, `font-bold`).
  *  - No arbitrary values (`w-[13px]`, `bg-[#fff]`) and no inline `style` outside
  *    components/ui.
  *  - Buttons, inputs, selects, textareas and tables are rendered through the
@@ -15,19 +22,24 @@
 
 @theme {
   --color-*: initial;
+  --font-*: initial;
   --font-sans: var(--nf-body), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: var(--nf-display), var(--nf-body), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--nf-display), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--nf-code), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Radii follow cofounder.sa: 8px boxes, 12px buttons, 14px cards. */
+  /* Radii: 6px chips, 10px controls, 14px panels, 18px cards, 28px hero panels. Buttons are pills (rounded-full). */
+  --radius-*: initial;
   --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-card: 14px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-card: 18px;
+  --radius-hero: 28px;
 
-  /* Warm, brown-tinted shadows (never neutral grey). */
-  --shadow-card: 0 1px 2px 0 rgb(64 44 20 / 0.05), 0 4px 14px -4px rgb(64 44 20 / 0.08);
-  --shadow-pop: 0 2px 4px rgb(64 44 20 / 0.07), 0 12px 32px rgb(64 44 20 / 0.12);
+  /* Cool, violet-tinted shadows (never warm or neutral grey). */
+  --shadow-*: initial;
+  --shadow-card: 0 1px 2px rgb(15 12 30 / 0.04), 0 8px 24px -12px rgb(15 12 30 / 0.1);
+  --shadow-pop: 0 2px 6px rgb(30 20 70 / 0.08), 0 24px 48px -12px rgb(30 20 70 / 0.24);
+  --shadow-float: 0 2px 6px rgb(30 20 70 / 0.08), 0 24px 48px -12px rgb(30 20 70 / 0.28);
 }
 
 @theme inline {
@@ -46,6 +58,11 @@
   --color-primary-fg: var(--ds-primary-fg);
   --color-primary-soft: var(--ds-primary-soft);
   --color-primary-text: var(--ds-primary-text);
+  --color-accent: var(--ds-accent);
+  --color-accent-hover: var(--ds-accent-hover);
+  --color-accent-fg: var(--ds-accent-fg);
+  --color-accent-soft: var(--ds-accent-soft);
+  --color-accent-text: var(--ds-accent-text);
   --color-ink: var(--ds-ink);
   --color-ink-fg: var(--ds-ink-fg);
   --color-success: var(--ds-success);
@@ -59,122 +76,126 @@
   --color-ring: var(--ds-ring);
 }
 
-/* Palette taken from cofounder.sa: warm paper, near-black ink, orange accent
-   with ink (not white) text on it, 10%-ink hairlines. */
 :root {
-  --ds-bg: #fdf9f2;           /* paper */
-  --ds-shell: #f6f1e8;        /* paper-soft: app chrome around the content panel */
-  --ds-surface: #fffff9;      /* paper-card */
-  --ds-subtle: #f6f2eb;       /* paper-line: hovers, table heads, wells */
-  --ds-border: rgb(9 9 11 / 0.1);
-  --ds-border-strong: rgb(9 9 11 / 0.16);
-  --ds-line-dash: rgb(9 9 11 / 0.15);
-  --ds-fg: #09090b;
-  --ds-fg-muted: #6b6358;
-  --ds-fg-subtle: #968d80;
-  --ds-primary: #f97316;
-  --ds-primary-hover: #f1650e;
-  --ds-primary-fg: #09090b;
-  --ds-primary-soft: #fdebd9;
-  --ds-primary-text: #c2410c;
-  --ds-ink: #09090b;
-  --ds-ink-fg: #fdf9f2;
-  --ds-success: #15803d;
-  --ds-success-soft: #e7f3e4;
-  --ds-warning: #a16207;
-  --ds-warning-soft: #faf0d4;
-  --ds-danger: #b91c1c;
-  --ds-danger-soft: #fbe6e1;
-  --ds-info: #1d6fb8;
-  --ds-info-soft: #e5eff6;
-  --ds-ring: rgb(249 115 22 / 0.45);
+  --ds-bg: #ffffff;
+  --ds-shell: #f7f6fa;
+  --ds-surface: #ffffff;
+  --ds-subtle: #f4f3f8;
+  --ds-border: rgb(17 14 30 / 0.08);
+  --ds-border-strong: rgb(17 14 30 / 0.14);
+  --ds-line-dash: rgb(17 14 30 / 0.14);
+  --ds-fg: #0b0a10;
+  --ds-fg-muted: #5f5c6b;
+  --ds-fg-subtle: #9a97a6;
+  --ds-primary: #0b0a10;
+  --ds-primary-hover: #2a2733;
+  --ds-primary-fg: #ffffff;
+  --ds-primary-soft: #f0eff4;
+  --ds-primary-text: #0b0a10;
+  --ds-accent: #6d55e8;
+  --ds-accent-hover: #5b44d6;
+  --ds-accent-fg: #ffffff;
+  --ds-accent-soft: #efebff;
+  --ds-accent-text: #5b44d6;
+  --ds-ink: #0b0a10;
+  --ds-ink-fg: #ffffff;
+  --ds-success: #16a34a;
+  --ds-success-soft: #e8f6ec;
+  --ds-warning: #b45309;
+  --ds-warning-soft: #fdf3e2;
+  --ds-danger: #dc2626;
+  --ds-danger-soft: #fdecec;
+  --ds-info: #2563eb;
+  --ds-info-soft: #eaf1fe;
+  --ds-ring: rgb(109 85 232 / 0.35);
   color-scheme: light;
 }
 
+/* Dark values, applied by the OS setting (no cookie) or the `dark` class. */
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
-      --ds-bg: #121212;
-      --ds-shell: #0c0c0c;
-      --ds-surface: #1c1c1c;
-      --ds-subtle: #262626;
-      --ds-border: rgb(255 255 255 / 0.1);
-      --ds-border-strong: rgb(255 255 255 / 0.16);
-      --ds-line-dash: rgb(255 255 255 / 0.18);
-      --ds-fg: #ededed;
-      --ds-fg-muted: #9e9e9e;
-      --ds-fg-subtle: #737373;
-      --ds-primary: #f97316;
-      --ds-primary-hover: #fb8a3c;
-      --ds-primary-fg: #09090b;
-      --ds-primary-soft: #3a2010;
-      --ds-primary-text: #fb923c;
-      --ds-ink: #ededed;
-      --ds-ink-fg: #121212;
-      --ds-success: #22c55e;
-      --ds-success-soft: #12291a;
-      --ds-warning: #eab308;
-      --ds-warning-soft: #2d2510;
-      --ds-danger: #f87171;
-      --ds-danger-soft: #351716;
-      --ds-info: #60a5fa;
-      --ds-info-soft: #14233a;
-      --ds-ring: rgb(249 115 22 / 0.5);
-      color-scheme: dark;
+    --ds-bg: #0b0a10;
+    --ds-shell: #08070c;
+    --ds-surface: #131219;
+    --ds-subtle: #1a1922;
+    --ds-border: rgb(255 255 255 / 0.08);
+    --ds-border-strong: rgb(255 255 255 / 0.16);
+    --ds-line-dash: rgb(255 255 255 / 0.16);
+    --ds-fg: #f4f3f8;
+    --ds-fg-muted: #a6a3b3;
+    --ds-fg-subtle: #6f6c7c;
+    --ds-primary: #f4f3f8;
+    --ds-primary-hover: #dcdae6;
+    --ds-primary-fg: #0b0a10;
+    --ds-primary-soft: #221f2c;
+    --ds-primary-text: #f4f3f8;
+    --ds-accent: #a594ff;
+    --ds-accent-hover: #b8aaff;
+    --ds-accent-fg: #0b0a10;
+    --ds-accent-soft: #221d3d;
+    --ds-accent-text: #b8aaff;
+    --ds-ink: #f4f3f8;
+    --ds-ink-fg: #0b0a10;
+    --ds-success: #4ade80;
+    --ds-success-soft: #10261a;
+    --ds-warning: #fbbf24;
+    --ds-warning-soft: #2a210e;
+    --ds-danger: #f87171;
+    --ds-danger-soft: #2f1517;
+    --ds-info: #60a5fa;
+    --ds-info-soft: #13213a;
+    --ds-ring: rgb(165 148 255 / 0.45);
+    color-scheme: dark;
   }
 }
 
 :root.dark {
-  --ds-bg: #121212;
-  --ds-shell: #0c0c0c;
-  --ds-surface: #1c1c1c;
-  --ds-subtle: #262626;
-  --ds-border: rgb(255 255 255 / 0.1);
+  --ds-bg: #0b0a10;
+  --ds-shell: #08070c;
+  --ds-surface: #131219;
+  --ds-subtle: #1a1922;
+  --ds-border: rgb(255 255 255 / 0.08);
   --ds-border-strong: rgb(255 255 255 / 0.16);
-  --ds-line-dash: rgb(255 255 255 / 0.18);
-  --ds-fg: #ededed;
-  --ds-fg-muted: #9e9e9e;
-  --ds-fg-subtle: #737373;
-  --ds-primary: #f97316;
-  --ds-primary-hover: #fb8a3c;
-  --ds-primary-fg: #09090b;
-  --ds-primary-soft: #3a2010;
-  --ds-primary-text: #fb923c;
-  --ds-ink: #ededed;
-  --ds-ink-fg: #121212;
-  --ds-success: #22c55e;
-  --ds-success-soft: #12291a;
-  --ds-warning: #eab308;
-  --ds-warning-soft: #2d2510;
+  --ds-line-dash: rgb(255 255 255 / 0.16);
+  --ds-fg: #f4f3f8;
+  --ds-fg-muted: #a6a3b3;
+  --ds-fg-subtle: #6f6c7c;
+  --ds-primary: #f4f3f8;
+  --ds-primary-hover: #dcdae6;
+  --ds-primary-fg: #0b0a10;
+  --ds-primary-soft: #221f2c;
+  --ds-primary-text: #f4f3f8;
+  --ds-accent: #a594ff;
+  --ds-accent-hover: #b8aaff;
+  --ds-accent-fg: #0b0a10;
+  --ds-accent-soft: #221d3d;
+  --ds-accent-text: #b8aaff;
+  --ds-ink: #f4f3f8;
+  --ds-ink-fg: #0b0a10;
+  --ds-success: #4ade80;
+  --ds-success-soft: #10261a;
+  --ds-warning: #fbbf24;
+  --ds-warning-soft: #2a210e;
   --ds-danger: #f87171;
-  --ds-danger-soft: #351716;
+  --ds-danger-soft: #2f1517;
   --ds-info: #60a5fa;
-  --ds-info-soft: #14233a;
-  --ds-ring: rgb(249 115 22 / 0.5);
+  --ds-info-soft: #13213a;
+  --ds-ring: rgb(165 148 255 / 0.45);
   color-scheme: dark;
 }
 
+@keyframes ds-spin { to { transform: rotate(360deg); } }
+
 @layer base {
-  html { @apply bg-shell text-fg antialiased; font-size: 16px; }
-  body { @apply min-h-screen bg-shell font-sans text-sm leading-normal; }
-  a { @apply font-medium text-fg decoration-primary decoration-2 underline-offset-4 transition-colors hover:text-primary-text hover:underline; }
-  h1 { @apply font-display text-3xl font-extrabold tracking-tight; }
-  h2 { @apply text-base font-bold; }
-  h3 { @apply text-sm font-bold; }
-  code { @apply rounded-sm bg-subtle px-1.5 py-0.5 font-mono text-xs; }
-  ::selection { @apply bg-primary text-primary-fg; }
+  html { @apply bg-bg text-fg antialiased; font-size: 16px; }
+  body { @apply min-h-screen bg-bg font-sans text-sm leading-normal; }
+  a { @apply font-medium text-fg decoration-border-strong underline-offset-4 transition-colors hover:underline hover:decoration-fg; }
+  h1 { @apply font-display text-4xl font-normal tracking-tight; letter-spacing: -0.03em; line-height: 1.1; }
+  h2 { @apply text-base font-medium tracking-tight; }
+  h3 { @apply text-sm font-medium; }
+  code { @apply rounded-sm border border-border bg-subtle px-1.5 py-0.5 font-mono text-xs; }
+  ::selection { @apply bg-accent-soft text-fg; }
   :focus-visible { @apply outline-3 outline-offset-2 outline-ring; }
   details > summary { @apply cursor-pointer select-none; }
   * { scrollbar-color: var(--ds-border-strong) transparent; scrollbar-width: thin; }
-}
-
-/* cofounder.sa's signature: a dashed frame inset 8px inside cards. */
-@utility ds-frame {
-  &::before {
-    content: "";
-    position: absolute;
-    inset: 8px;
-    border: 1px dashed var(--ds-line-dash);
-    border-radius: 8px;
-    pointer-events: none;
-  }
 }

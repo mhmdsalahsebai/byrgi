@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { docsFlat, docsNav } from "@/lib/docs";
+import { Search } from "./docs/Search";
 
 function NavList({ onPick }: { onPick?: () => void }) {
   const path = usePathname();
@@ -41,6 +42,9 @@ function NavList({ onPick }: { onPick?: () => void }) {
 export function DocsSidebar() {
   return (
     <aside className="sticky top-16 hidden h-[calc(100dvh-4rem)] w-60 shrink-0 overflow-y-auto py-10 pr-4 lg:block">
+      <div className="mb-8">
+        <Search />
+      </div>
       <NavList />
     </aside>
   );

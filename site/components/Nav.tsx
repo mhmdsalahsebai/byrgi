@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Brand } from "./Brand";
 import { ThemeToggle } from "./ThemeToggle";
+import { Search } from "./docs/Search";
 import { site } from "@/lib/site";
 
 const links = [
@@ -24,6 +25,9 @@ export function Nav({ wide = false }: { wide?: boolean }) {
           ))}
         </nav>
         <div className="flex items-center gap-1.5">
+          <div className={wide ? "lg:hidden" : undefined}>
+            <Search compact hotkey />
+          </div>
           <ThemeToggle />
           <Link href={site.dashboard} className="hidden px-3 py-2 text-[13.5px] text-fg sm:block">
             Sign in

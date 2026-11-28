@@ -54,6 +54,12 @@ export const auth = betterAuth({
   user: {
     changeEmail: { enabled: false },
     deleteUser: { enabled: false },
+    // Dashboard preferences: the project opened on sign-in, and whether the
+    // welcome dialog was finished or skipped.
+    additionalFields: {
+      defaultProject: { type: "string", required: false, input: true },
+      onboarded: { type: "boolean", required: false, defaultValue: false, input: true },
+    },
   },
   rateLimit: {
     enabled: true,

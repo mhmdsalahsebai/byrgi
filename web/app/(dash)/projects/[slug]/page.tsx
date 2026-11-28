@@ -44,8 +44,8 @@ export default async function ProjectOverview({ params, searchParams }: Props) {
         <Stat label={`Services in ${ctx.env}`} value={`${services.filter((s) => s.status === "running").length}/${services.length}`} hint="running" />
         <Stat label="Models" value={models.length} />
         <Stat label="Active API keys" value={envKeys.length} hint={envKeys.length !== activeKeys.length ? `${activeKeys.length} in the project` : "can reach this environment"} />
-        <Stat label="Requests · 30d" value={num(usage.totals.requests)} hint="whole project" />
-        <Stat label="Tokens · 30d" value={num(usage.totals.total_tokens)} hint="whole project" />
+        <Stat label="Requests · 30d" value={num(usage.totals.requests)} hint="all environments" />
+        <Stat label="Tokens · 30d" value={num(usage.totals.total_tokens)} hint="all environments" />
       </Stats>
 
       <ServicesTable services={services} title={`Services in ${ctx.env}`} deployHref={deployHref} showProject={false} />

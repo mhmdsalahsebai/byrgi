@@ -4,6 +4,7 @@ import {
   Badge, Button, ButtonLink, Card, CodeBlock, DataList, EmptyRow, Hidden, Notice, PageHeader, Progress, Table, Td, Th, THead, Tr, ago,
 } from "@/components/ui";
 import AutoRefresh from "@/components/AutoRefresh";
+import { DomainForm } from "@/components/Forms";
 import { modelSourceLabel } from "@/components/ServicesTable";
 import { can } from "@/lib/authz";
 import { removeMcpServer, serviceAction } from "../../actions";
@@ -118,6 +119,10 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
           { label: "Public", value: svc.endpoint ? <code>{svc.endpoint}</code> : <span className="text-fg-muted">none (no domain set)</span> },
           { label: "Inside the project network", value: <code>{`http://${internalHost}${internalPath}`}</code> },
         ]} />
+        {canManage && svc.kind !== "mcp" && svc.status !== "deleting" && (
+          <DomainForm id={svc.id} domain={spec.domain as string | undefined}
+            placeholder={{ model: "llm.example.com", agent: "agent.example.com" }[svc.kind as string] ?? "chat.example.com"} />
+        )}
         {svc.kind === "model" && (
           <div>
             <Label>Direct to vLLM, bypassing the gateway (the key is the project secret <code>{String(spec.api_key_secret)}</code>)</Label>

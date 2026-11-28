@@ -212,9 +212,12 @@ registration, consent screen). Tools: `list_projects`, `list_services`, `list_mo
 `byrgi:read`) and `chat` (scope `byrgi:chat`, needs a role that may use the playground). For example
 `claude mcp add --transport http byrgi http://localhost:3000/api/mcp`.
 
-**Design system**: Tailwind CSS v4. Tokens are in `web/app/globals.css` (Tailwind's default palette is removed),
-primitives in `web/components/ui`. `npm run lint:design` (also run before every build) rejects color literals,
-arbitrary values, inline styles, raw form/table elements outside the primitives and non-token colors.
+**Design system**: Tailwind CSS v4, shared with the public site (`site/`): white canvas, near-black pill buttons, one
+violet accent, Outfit for display type at regular weight, Inter for UI. Tokens are in `web/app/globals.css` (Tailwind's
+default palette, radii, shadows and fonts are removed), primitives in `web/components/ui` (`Scenery`/`AuthFrame` hold the
+landscape artwork for sign-in pages). `npm run lint:design` (also run before every build) rejects color literals,
+arbitrary values, inline styles, raw form/table elements outside the primitives, non-token colors, and radii, shadows,
+font families or weights outside the scales (nothing is bold).
 
 ## Development
 

@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { UsersAdmin, type UserRow } from "@/components/account/UsersAdmin";
+import { AddUserButton, UsersAdmin, type UserRow } from "@/components/account/UsersAdmin";
 import { PageHeader } from "@/components/ui";
 import { auth } from "@/lib/auth";
 import { requireAdminPage } from "@/lib/authz";
@@ -19,7 +19,8 @@ export default async function UsersPage() {
   });
   return (
     <>
-      <PageHeader title="Users" description="Who can sign in to this dashboard and what their role lets them do. Admins manage users; operators deploy and operate; viewers can only look." />
+      <PageHeader title="Users" description="Who can sign in to this dashboard and what their role lets them do. Admins manage users; operators deploy and operate; viewers can only look."
+        actions={<AddUserButton />} />
       <UsersAdmin users={users} meId={session.user.id} />
     </>
   );

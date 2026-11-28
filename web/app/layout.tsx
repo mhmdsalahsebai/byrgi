@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
-import { Bricolage_Grotesque, Geist, Geist_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono, Outfit } from "next/font/google";
 import { cookies } from "next/headers";
 import "./globals.css";
 
-const body = Geist({ subsets: ["latin"], variable: "--nf-body", display: "swap" });
-const display = Bricolage_Grotesque({ subsets: ["latin"], variable: "--nf-display", display: "swap" });
-const code = Geist_Mono({ subsets: ["latin"], variable: "--nf-code", display: "swap" });
+// Same type as the public site: Inter for UI, Outfit (regular weight) for display, a mono for code.
+const body = Inter({ subsets: ["latin"], variable: "--nf-body", display: "swap" });
+const display = Outfit({ subsets: ["latin"], weight: ["300", "400", "500"], variable: "--nf-display", display: "swap" });
+const code = JetBrains_Mono({ subsets: ["latin"], variable: "--nf-code", display: "swap" });
 
 export const metadata: Metadata = { title: "Byrgi", description: "Deploy and manage AI infrastructure on your own servers" };
 
