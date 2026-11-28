@@ -3,15 +3,20 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
+import { ForbiddenError, requirePermission } from "@/lib/authz";
+import type { Permission } from "@/lib/permissions";
 
 export type FormState = { error?: string; code?: string; result?: Record<string, string>; values?: Record<string, string> };
 
 function fail(e: unknown): FormState {
+  if (e instanceof ForbiddenError) return { error: e.message, code: "forbidden" };
   if (e instanceof ApiError) return { error: e.message, code: String(e.details?.code ?? "") };
   throw e;
 }
 
 export async function addServer(_: FormState, formData: FormData): Promise<FormState> {
+  const denied = await guard({ server: ["add"] });
+  if (denied) return denied;
   try {
     const out = await api<{ install_command: string; expires_at: string }>("/api/v1/servers/join-tokens", {
       method: "POST",
@@ -25,6 +30,8 @@ export async function addServer(_: FormState, formData: FormData): Promise<FormS
 }
 
 export async function createProject(_: FormState, formData: FormData): Promise<FormState> {
+  const denied = await guard({ project: ["create"] });
+  if (denied) return denied;
   try {
     await api("/api/v1/projects", {
       method: "POST",
@@ -38,6 +45,8 @@ export async function createProject(_: FormState, formData: FormData): Promise<F
 }
 
 export async function setSecret(_: FormState, formData: FormData): Promise<FormState> {
+  const denied = await guard({ project: ["secrets"] });
+  if (denied) return denied;
   const slug = String(formData.get("project"));
   try {
     await api(`/api/v1/projects/${encodeURIComponent(slug)}/secrets/${encodeURIComponent(String(formData.get("name")))}`, {
@@ -49,6 +58,16 @@ export async function setSecret(_: FormState, formData: FormData): Promise<FormS
   }
   revalidatePath(`/projects/${slug}`);
   return {};
+}
+
+// Every action checks the caller's role first; hidden buttons are not the check.
+async function guard(permission: Permission): Promise<FormState | null> {
+  try {
+    await requirePermission(permission);
+    return null;
+  } catch (e) {
+    return fail(e);
+  }
 }
 
 function lines(v: FormDataEntryValue | null): string[] {
@@ -65,6 +84,8 @@ function pairs(v: FormDataEntryValue | null): Record<string, string> {
 }
 
 export async function deploy(_: FormState, formData: FormData): Promise<FormState> {
+  const denied = await guard({ service: ["deploy"] });
+  if (denied) return denied;
   const kind = formData.get("kind");
   const num = (k: string) => Number(formData.get(k) || 0);
   const body: Record<string, unknown> = {
@@ -77,7 +98,8 @@ export async function deploy(_: FormState, formData: FormData): Promise<FormStat
     body.vllm = {
       hf_repo: String(formData.get("hf_repo") ?? "").trim(),
       revision: String(formData.get("revision") ?? "").trim(),
-      gpu_count: num("gpu_count") || 1,
+      cpu: formData.get("cpu") === "on",
+      gpu_count: formData.get("cpu") === "on" ? 0 : num("gpu_count") || 1,
       domain: String(formData.get("domain") ?? "").trim(),
       max_model_len: num("max_model_len"),
       gpu_memory_utilization: num("gpu_memory_utilization"),
@@ -126,6 +148,7 @@ export async function deploy(_: FormState, formData: FormData): Promise<FormStat
 }
 
 export async function serviceAction(formData: FormData) {
+  await requirePermission({ service: ["manage"] });
   const id = String(formData.get("id"));
   const action = String(formData.get("action"));
   if (action === "delete") {
@@ -143,6 +166,8 @@ export async function serviceAction(formData: FormData) {
 const optNum = (v: FormDataEntryValue | null) => Number(String(v ?? "").trim() || 0);
 
 export async function createApiKey(_: FormState, formData: FormData): Promise<FormState> {
+  const denied = await guard({ project: ["keys"] });
+  if (denied) return denied;
   const slug = String(formData.get("project"));
   try {
     const out = await api<{ id: string; key: string; base_url: string; models: string[] }>(
@@ -170,12 +195,14 @@ export async function createApiKey(_: FormState, formData: FormData): Promise<Fo
 }
 
 export async function revokeApiKey(formData: FormData) {
+  await requirePermission({ project: ["keys"] });
   const slug = String(formData.get("project"));
   await api(`/api/v1/projects/${encodeURIComponent(slug)}/api-keys/${encodeURIComponent(String(formData.get("id")))}`, { method: "DELETE" });
   revalidatePath(`/projects/${slug}`);
 }
 
 export async function purgeCache(formData: FormData) {
+  await requirePermission({ server: ["purge"] });
   await api(`/api/v1/servers/${encodeURIComponent(String(formData.get("server_id")))}/cache/purge`, {
     method: "POST",
     body: { repo: String(formData.get("repo")), commit: String(formData.get("commit")) },
@@ -186,6 +213,8 @@ export async function purgeCache(formData: FormData) {
 // ---------- MCP tool allowlist ----------
 
 export async function allowMcpServer(_: FormState, formData: FormData): Promise<FormState> {
+  const denied = await guard({ tools: ["allow"] });
+  if (denied) return denied;
   const gateway = String(formData.get("gateway"));
   const server = String(formData.get("server"));
   const all = formData.get("all_tools") === "on";
@@ -209,6 +238,7 @@ export async function allowMcpServer(_: FormState, formData: FormData): Promise<
 }
 
 export async function removeMcpServer(formData: FormData) {
+  await requirePermission({ tools: ["allow"] });
   const gateway = String(formData.get("gateway"));
   await api(`/api/v1/services/${encodeURIComponent(gateway)}/mcp/servers/${encodeURIComponent(String(formData.get("server")))}`, { method: "DELETE" });
   revalidatePath(`/services/${gateway}`);

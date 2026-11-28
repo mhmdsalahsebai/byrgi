@@ -2,7 +2,8 @@ import Link from "next/link";
 import { api, num, type ApiKey, type Gateway, type Service, type Usage } from "@/lib/api";
 import { ApiKeyForm, SecretForm } from "@/components/Forms";
 import ServicesTable from "@/components/ServicesTable";
-import { Badge, ago } from "@/components/ui";
+import { Badge, Button, Card, EmptyRow, Hidden, Notice, PageHeader, Sub, Table, Td, Th, THead, Tr, ago } from "@/components/ui";
+import { can } from "@/lib/authz";
 import { revokeApiKey } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -19,88 +20,85 @@ function limits(k: ApiKey): string {
 export default async function ProjectPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const p = encodeURIComponent(slug);
-  const [secrets, services, keys, gateway, usage] = await Promise.all([
+  const [secrets, services, keys, gateway, usage, canKeys, canSecrets] = await Promise.all([
     api<{ name: string; updated_at: string }[]>(`/api/v1/projects/${p}/secrets`),
     api<Service[]>(`/api/v1/services?project=${p}`),
     api<ApiKey[]>(`/api/v1/projects/${p}/api-keys`),
     api<Gateway>("/api/v1/gateway"),
     api<Usage>(`/api/v1/usage?project=${p}&days=30`),
+    can({ project: ["keys"] }),
+    can({ project: ["secrets"] }),
   ]);
   const baseURL = gateway.public_url ? `${gateway.public_url.replace(/\/$/, "")}/v1` : "";
   return (
     <>
-      <div className="header">
-        <div>
-          <h1>{slug}</h1>
-          <p className="muted">
-            {services.length} services · {keys.filter((k) => !k.revoked_at).length} active API keys · {num(usage.totals.requests)} requests and{" "}
-            {num(usage.totals.total_tokens)} tokens in 30 days · <Link href={`/usage?project=${p}`}>usage</Link>
-          </p>
-        </div>
-      </div>
+      <PageHeader title={slug} description={<>
+        {services.length} services · {keys.filter((k) => !k.revoked_at).length} active API keys · {num(usage.totals.requests)} requests and{" "}
+        {num(usage.totals.total_tokens)} tokens in 30 days · <Link href={`/usage?project=${p}`}>usage</Link>
+      </>} />
       <ServicesTable services={services} />
 
-      <div className="card stack">
-        <h2>Gateway</h2>
+      <Card title="Gateway" actions={gateway.configured && (gateway.healthy ? <Badge status="online" /> : <Badge status="unreachable" />)}>
         {gateway.configured ? (
-          <p>
-            OpenAI-compatible endpoint for this project&apos;s models: <code>{baseURL || "set BYRGI_GATEWAY_PUBLIC_URL"}</code>{" "}
-            {gateway.healthy ? <Badge status="online" /> : <span className="error">unreachable: {gateway.error}</span>}
-            <br />
-            <span className="hint">Use model names like <code>{slug}/&lt;service&gt;</code>. Keys below only work for this project.</span>
-          </p>
+          <div className="flex flex-col gap-1">
+            <p>OpenAI-compatible endpoint for this project&apos;s models: <code>{baseURL || "set BYRGI_GATEWAY_PUBLIC_URL"}</code></p>
+            {!gateway.healthy && <p className="text-sm text-danger">unreachable: {gateway.error}</p>}
+            <p className="text-xs text-fg-muted">Use model names like <code>{slug}/&lt;service&gt;</code>. Keys below only work for this project.</p>
+          </div>
         ) : (
-          <div className="notice">The gateway is not configured on the server, so API keys cannot be created.</div>
+          <Notice className="mb-0">The gateway is not configured on the server, so API keys cannot be created.</Notice>
         )}
-      </div>
+      </Card>
 
-      <ApiKeyForm project={slug} disabled={gateway.configured ? undefined : "Configure the LiteLLM gateway first (BYRGI_GATEWAY_URL and BYRGI_GATEWAY_MASTER_KEY)."} />
+      {canKeys && (
+        <Card title="Create an API key" description="A key can call every model in this project through the gateway, and nothing in other projects. Leave a limit empty for no limit.">
+          <ApiKeyForm project={slug} disabled={gateway.configured ? undefined : "Configure the LiteLLM gateway first (BYRGI_GATEWAY_URL and BYRGI_GATEWAY_MASTER_KEY)."} />
+        </Card>
+      )}
 
-      <div className="card table-wrap">
-        <h2>API keys</h2>
-        <table>
-          <thead><tr><th>Name</th><th>Key</th><th>Limits</th><th className="num">Requests</th><th className="num">Tokens</th><th>Last used</th><th>State</th><th /></tr></thead>
+      <Card title="API keys" flush>
+        <Table>
+          <THead><tr><Th>Name</Th><Th>Key</Th><Th>Limits</Th><Th num>Requests</Th><Th num>Tokens</Th><Th>Last used</Th><Th>State</Th><Th /></tr></THead>
           <tbody>
             {keys.map((k) => {
               const expired = k.expires_at && new Date(k.expires_at) < new Date();
               const state = k.revoked_at ? "revoked" : expired ? "expired" : "active";
               return (
-                <tr key={k.id}>
-                  <td>{k.name}</td>
-                  <td><code>{k.prefix}…</code></td>
-                  <td className="muted">{limits(k)}</td>
-                  <td className="num">{num(k.requests)}</td>
-                  <td className="num">{num(k.total_tokens)}</td>
-                  <td className="muted">{ago(k.last_used_at)}</td>
-                  <td><Badge status={state} />{k.expires_at && !k.revoked_at && <div className="hint">until {new Date(k.expires_at).toLocaleDateString()}</div>}</td>
-                  <td>
-                    {!k.revoked_at && (
+                <Tr key={k.id}>
+                  <Td className="font-medium">{k.name}</Td>
+                  <Td><code>{k.prefix}…</code></Td>
+                  <Td muted>{limits(k)}</Td>
+                  <Td num>{num(k.requests)}</Td>
+                  <Td num>{num(k.total_tokens)}</Td>
+                  <Td muted nowrap>{ago(k.last_used_at)}</Td>
+                  <Td><Badge status={state} />{k.expires_at && !k.revoked_at && <Sub>until {new Date(k.expires_at).toLocaleDateString()}</Sub>}</Td>
+                  <Td>
+                    {canKeys && !k.revoked_at && (
                       <form action={revokeApiKey}>
-                        <input type="hidden" name="project" value={slug} />
-                        <input type="hidden" name="id" value={k.id} />
-                        <button className="danger small">Revoke</button>
+                        <Hidden name="project" value={slug} />
+                        <Hidden name="id" value={k.id} />
+                        <Button variant="danger" size="sm">Revoke</Button>
                       </form>
                     )}
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
               );
             })}
-            {keys.length === 0 && <tr><td colSpan={8} className="muted">No API keys yet.</td></tr>}
+            {keys.length === 0 && <EmptyRow cols={8}>No API keys yet.</EmptyRow>}
           </tbody>
-        </table>
-      </div>
+        </Table>
+      </Card>
 
-      <SecretForm project={slug} />
-      <div className="card table-wrap">
-        <h2>Secrets (production)</h2>
-        <table>
-          <thead><tr><th>Name</th><th>Updated</th></tr></thead>
+      <Card title="Secrets (production)" flush>
+        {canSecrets && <div className="px-5 pb-5"><SecretForm project={slug} /></div>}
+        <Table>
+          <THead><tr><Th>Name</Th><Th>Updated</Th></tr></THead>
           <tbody>
-            {secrets.map((s) => <tr key={s.name}><td><code>{s.name}</code></td><td className="muted">{ago(s.updated_at)}</td></tr>)}
-            {secrets.length === 0 && <tr><td colSpan={2} className="muted">No secrets yet.</td></tr>}
+            {secrets.map((s) => <Tr key={s.name}><Td><code>{s.name}</code></Td><Td muted>{ago(s.updated_at)}</Td></Tr>)}
+            {secrets.length === 0 && <EmptyRow cols={2}>No secrets yet.</EmptyRow>}
           </tbody>
-        </table>
-      </div>
+        </Table>
+      </Card>
     </>
   );
 }

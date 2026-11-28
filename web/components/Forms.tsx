@@ -1,64 +1,69 @@
 "use client";
 
-import Link from "next/link";
 import { useActionState } from "react";
 import { addServer, allowMcpServer, createApiKey, createProject, deploy, setSecret, type FormState } from "@/app/(dash)/actions";
 import type { CatalogServer } from "@/lib/api";
+import {
+  Button, ButtonLink, Card, Checkbox, CodeBlock, ErrorText, Field, Grid, Hidden, Inline, Input, Notice, Select, Textarea,
+} from "@/components/ui";
 
 const empty: FormState = {};
 
 export function AddServerForm() {
   const [state, action, pending] = useActionState(addServer, empty);
   return (
-    <form action={action} className="card stack">
-      <h2>Add a server</h2>
-      <div className="row">
-        <input name="name" placeholder="gpu-1" pattern="[a-z0-9][a-z0-9\-]{0,38}" required aria-label="Server name" />
-        <button type="submit" disabled={pending}>{pending ? "Creating…" : "Create install command"}</button>
-      </div>
-      {state.error && <p className="error">{state.error}</p>}
-      {state.result && (
-        <div className="stack">
-          <p>
-            Run this as root on the new server. The token works once and expires in 24 hours. The installer checks Docker, the NVIDIA
-            driver, CUDA and the Container Toolkit, then installs the agent and Traefik.
-          </p>
-          <pre>{state.result.command}</pre>
-          <p className="hint">Add <code>--acme-email you@example.com</code> to get Let&apos;s Encrypt certificates for public domains.</p>
+    <Card title="Add a server" description="Creates a one-time install command for a GPU or CPU machine.">
+      <form action={action} className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label="Server name" className="w-64">
+            <Input name="name" placeholder="gpu-1" pattern="[a-z0-9][a-z0-9\-]{0,38}" required />
+          </Field>
+          <Button disabled={pending}>{pending ? "Creating…" : "Create install command"}</Button>
         </div>
-      )}
-    </form>
+        <ErrorText>{state.error}</ErrorText>
+        {state.result && (
+          <div className="flex flex-col gap-3">
+            <p>
+              Run this as root on the new server. The token works once and expires in 24 hours. The installer checks Docker, the NVIDIA
+              driver, CUDA and the Container Toolkit, then installs the agent and Traefik.
+            </p>
+            <CodeBlock>{state.result.command}</CodeBlock>
+            <p className="text-xs text-fg-muted">Add <code>--acme-email you@example.com</code> to get Let&apos;s Encrypt certificates for public domains.</p>
+          </div>
+        )}
+      </form>
+    </Card>
   );
 }
 
 export function CreateProjectForm() {
   const [state, action, pending] = useActionState(createProject, empty);
   return (
-    <form action={action} className="card stack">
-      <h2>New project</h2>
-      <div className="row">
-        <input name="slug" placeholder="my-project" pattern="[a-z0-9][a-z0-9\-]{0,38}" required aria-label="Slug" />
-        <input name="name" placeholder="Display name (optional)" aria-label="Name" />
-        <button type="submit" disabled={pending}>Create</button>
-      </div>
-      {state.error && <p className="error">{state.error}</p>}
-    </form>
+    <Card title="New project">
+      <form action={action} className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label="Slug" className="w-56"><Input name="slug" placeholder="my-project" pattern="[a-z0-9][a-z0-9\-]{0,38}" required /></Field>
+          <Field label="Name" hint="optional" className="w-64"><Input name="name" placeholder="My project" /></Field>
+          <Button disabled={pending}>Create</Button>
+        </div>
+        <ErrorText>{state.error}</ErrorText>
+      </form>
+    </Card>
   );
 }
 
 export function SecretForm({ project }: { project: string }) {
   const [state, action, pending] = useActionState(setSecret, empty);
   return (
-    <form action={action} className="card stack">
-      <h2>Set a secret</h2>
-      <input type="hidden" name="project" value={project} />
-      <div className="row">
-        <input name="name" placeholder="HF_TOKEN" pattern="[A-Z_][A-Z0-9_]*" required aria-label="Name" />
-        <input name="value" type="password" placeholder="value" required aria-label="Value" style={{ flex: 1 }} />
-        <button type="submit" disabled={pending}>Save</button>
+    <form action={action} className="flex flex-col gap-3">
+      <Hidden name="project" value={project} />
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Name" className="w-48"><Input name="name" placeholder="HF_TOKEN" pattern="[A-Z_][A-Z0-9_]*" required /></Field>
+        <Field label="Value" className="min-w-48 flex-1"><Input name="value" type="password" required autoComplete="off" /></Field>
+        <Button disabled={pending}>Save</Button>
       </div>
-      <p className="hint">Values are encrypted (AES-256-GCM) and can never be read back through the API.</p>
-      {state.error && <p className="error">{state.error}</p>}
+      <p className="text-xs text-fg-muted">Values are encrypted (AES-256-GCM) and can never be read back through the API.</p>
+      <ErrorText>{state.error}</ErrorText>
     </form>
   );
 }
@@ -73,6 +78,8 @@ const keyText: Record<string, { title: string; body: string }> = {
   mcp: { title: "MCP gateway deployment started", body: "This is the gateway's token. Agents in this environment get it automatically; it is stored encrypted as the project secret below. Next, allow MCP servers from the catalog." },
 };
 
+const options = (xs: Opt[]) => xs.map((o) => <option key={o.value} value={o.value}>{o.label}</option>);
+
 export function DeployForm({ kind, projects, servers, models = [], gateways = [] }: {
   kind: DeployKind; projects: Opt[]; servers: Opt[]; models?: Opt[]; gateways?: Opt[];
 }) {
@@ -82,197 +89,176 @@ export function DeployForm({ kind, projects, servers, models = [], gateways = []
   if (state.result?.api_key) {
     const t = keyText[state.result.kind] ?? keyText.model;
     return (
-      <div className="card stack">
-        <h2>{t.title}</h2>
+      <Card title={t.title}>
         <p>{t.body} Secret: <code>{state.result.api_key_secret}</code></p>
-        <pre>{state.result.api_key}</pre>
-        <div className="row">
-          <Link className="button" href={`/services/${state.result.service_id}`}>Follow the deployment</Link>
-          {state.result.kind === "mcp" && <Link className="button secondary" href="/mcp">Browse the MCP catalog</Link>}
-        </div>
-      </div>
+        <CodeBlock>{state.result.api_key}</CodeBlock>
+        <Inline>
+          <ButtonLink href={`/services/${state.result.service_id}`}>Follow the deployment</ButtonLink>
+          {state.result.kind === "mcp" && <ButtonLink variant="secondary" href="/mcp">Browse the MCP catalog</ButtonLink>}
+        </Inline>
+      </Card>
     );
   }
 
   return (
-    <form action={action} className="card stack">
-      <input type="hidden" name="kind" value={kind} />
-      <div className="grid2">
-        <label>Project
-          <select name="project" defaultValue={v.project} required>{projects.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}</select>
-        </label>
-        <label>Server
-          <select name="server_id" defaultValue={v.server_id} required>{servers.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</select>
-        </label>
-        <label>Service name
-          <input name="name" defaultValue={v.name ?? (kind === "mcp" ? "mcp" : undefined)}
-            placeholder={{ model: "llm", app: "chat", mcp: "mcp", agent: "assistant" }[kind]} pattern="[a-z0-9][a-z0-9\-]{0,38}" required />
-        </label>
-        {kind !== "mcp" && (
-          <label>Public domain <span className="hint">{kind === "model" ? "the gateway reaches the model here; point its DNS at the server" : "optional; point its DNS at the server"}</span>
-            <input name="domain" defaultValue={v.domain} placeholder={{ model: "llm.example.com", app: "chat.example.com", agent: "agent.example.com", mcp: "" }[kind]} />
-          </label>
-        )}
-      </div>
-
-      {kind === "mcp" && (
-        <>
-          <p className="hint">
-            One gateway per project environment. It runs the MCP servers you allow from the catalog, each in its own container, and
-            exposes only the allowed tools to agents in this environment. It needs the Docker socket on the server.
-          </p>
-          <label className="check"><input type="checkbox" name="block_network" defaultChecked={v.block_network === "on"} /> Restrict MCP servers to the hosts their catalog entry allows</label>
-        </>
-      )}
-
-      {kind === "agent" && (
-        <>
-          <div className="grid2">
-            <label>Model <span className="hint">a model service in the same project and server</span>
-              {models.length > 0 ? (
-                <select name="model" defaultValue={v.model} required>{models.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</select>
-              ) : (
-                <input name="model" defaultValue={v.model} placeholder="llm" pattern="[a-z0-9][a-z0-9\-]{0,38}" required />
-              )}
-            </label>
-            <label>Tools <span className="hint">the environment&apos;s MCP gateway; empty = no tools</span>
-              <select name="mcp" defaultValue={v.mcp ?? gateways[0]?.value ?? ""}>
-                <option value="">No tools</option>
-                {gateways.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
-              </select>
-            </label>
-            <label>Tool approval
-              <select name="tool_approval" defaultValue={v.tool_approval ?? "auto"}>
-                <option value="auto">Automatic: allowlisted tools run without asking</option>
-                <option value="client">API clients approve each call</option>
-              </select>
-            </label>
-            <label>Max iterations <span className="hint">tool-calling rounds per request</span>
-              <input name="max_iterations" type="number" min={1} max={500} defaultValue={v.max_iterations} placeholder="30" />
-            </label>
-          </div>
-          <label>Description <span className="hint">optional</span>
-            <input name="description" defaultValue={v.description} placeholder="Triages new GitHub issues" maxLength={1000} />
-          </label>
-          <label>Instruction <span className="hint">the agent&apos;s system prompt</span>
-            <textarea name="instruction" defaultValue={v.instruction} required style={{ minHeight: 120 }}
-              placeholder={"You triage GitHub issues in acme/api. Label each new issue and summarize it."} />
-          </label>
-          <label>Limit to tools <span className="hint">optional; one tool name per line, from the gateway&apos;s allowed tools</span>
-            <textarea name="tools" defaultValue={v.tools} placeholder={"list_issues\nissue_read"} style={{ minHeight: 50 }} />
-          </label>
-        </>
-      )}
-
-      {kind === "model" ? (
-        <>
-          <div className="grid2">
-            <label>Hugging Face model
-              <input name="hf_repo" defaultValue={v.hf_repo} placeholder="Qwen/Qwen2.5-7B-Instruct" required />
-            </label>
-            <label>Revision <span className="hint">branch, tag or commit</span>
-              <input name="revision" defaultValue={v.revision} placeholder="main" />
-            </label>
-            <label>GPUs <span className="hint">tensor parallel size</span>
-              <input name="gpu_count" type="number" min={1} max={16} defaultValue={v.gpu_count ?? 1} />
-            </label>
-            <label>Max context length <span className="hint">optional</span>
-              <input name="max_model_len" defaultValue={v.max_model_len} type="number" min={0} placeholder="model default" />
-            </label>
-            <label>GPU memory utilization
-              <input name="gpu_memory_utilization" defaultValue={v.gpu_memory_utilization} type="number" step="0.01" min={0.1} max={0.98} placeholder="0.90" />
-            </label>
-            <label>HF token secret <span className="hint">for gated models</span>
-              <input name="hf_token_secret" defaultValue={v.hf_token_secret} placeholder="HF_TOKEN" pattern="[A-Z_][A-Z0-9_]*" />
-            </label>
-          </div>
-          <label>Extra vLLM arguments <span className="hint">one per line</span>
-            <textarea name="extra_args" defaultValue={v.extra_args} placeholder={"--enable-prefix-caching"} />
-          </label>
-          <label className="check"><input type="checkbox" name="license_ack" /> I have reviewed and accept this model&apos;s license</label>
-        </>
-      ) : kind !== "app" ? null : (
-        <>
-          <div className="grid2">
-            <label>Image
-              <input name="image" defaultValue={v.image} placeholder="ghcr.io/open-webui/open-webui:main" required />
-            </label>
-            <label>Container port <span className="hint">required with a domain</span>
-              <input name="port" defaultValue={v.port} type="number" min={0} max={65535} placeholder="8080" />
-            </label>
-          </div>
-          <div className="grid2">
-            <label>Environment <span className="hint">KEY=value, one per line</span>
-              <textarea name="env" defaultValue={v.env} placeholder={"WEBUI_AUTH=true"} />
-            </label>
-            <label>Secrets <span className="hint">ENV_VAR=SECRET_NAME</span>
-              <textarea name="secrets" defaultValue={v.secrets} placeholder={"OPENAI_API_KEY=MODEL_LLM_API_KEY"} />
-            </label>
-          </div>
-          <label>Use models <span className="hint">model service names, one per line; injects NAME_BASE_URL, NAME_API_KEY, NAME_MODEL</span>
-            <textarea name="models" defaultValue={v.models} placeholder="llm" style={{ minHeight: 50 }} />
-          </label>
-        </>
-      )}
-
-      {state.error && (
-        <div className={`notice ${state.code === "license_ack_required" ? "" : "bad"}`}>
-          {state.error}
-          {(state.code === "vram_insufficient" || state.code === "disk_insufficient") && (
-            <label className="check" style={{ marginTop: 8 }}><input type="checkbox" name="force" /> Deploy anyway</label>
+    <Card>
+      <form action={action} className="flex flex-col gap-5">
+        <Hidden name="kind" value={kind} />
+        <Grid>
+          <Field label="Project"><Select name="project" defaultValue={v.project} required>{options(projects)}</Select></Field>
+          <Field label="Server"><Select name="server_id" defaultValue={v.server_id} required>{options(servers)}</Select></Field>
+          <Field label="Service name">
+            <Input name="name" defaultValue={v.name ?? (kind === "mcp" ? "mcp" : undefined)}
+              placeholder={{ model: "llm", app: "chat", mcp: "mcp", agent: "assistant" }[kind]} pattern="[a-z0-9][a-z0-9\-]{0,38}" required />
+          </Field>
+          {kind !== "mcp" && (
+            <Field label="Public domain" hint={kind === "model" ? "the gateway reaches the model here" : "optional"}>
+              <Input name="domain" defaultValue={v.domain} placeholder={{ model: "llm.example.com", app: "chat.example.com", agent: "agent.example.com", mcp: "" }[kind]} />
+            </Field>
           )}
-        </div>
-      )}
-      <div><button type="submit" disabled={pending}>{pending ? "Checking…" : "Deploy"}</button></div>
-    </form>
+        </Grid>
+
+        {kind === "mcp" && (
+          <>
+            <p className="text-sm text-fg-muted">
+              One gateway per project environment. It runs the MCP servers you allow from the catalog, each in its own container, and
+              exposes only the allowed tools to agents in this environment. It needs the Docker socket on the server.
+            </p>
+            <Checkbox name="block_network" defaultChecked={v.block_network === "on"} label="Restrict MCP servers to the hosts their catalog entry allows" />
+          </>
+        )}
+
+        {kind === "agent" && (
+          <>
+            <Grid>
+              <Field label="Model" hint="same project and server">
+                {models.length > 0 ? (
+                  <Select name="model" defaultValue={v.model} required>{options(models)}</Select>
+                ) : (
+                  <Input name="model" defaultValue={v.model} placeholder="llm" pattern="[a-z0-9][a-z0-9\-]{0,38}" required />
+                )}
+              </Field>
+              <Field label="Tools" hint="the environment's MCP gateway">
+                <Select name="mcp" defaultValue={v.mcp ?? gateways[0]?.value ?? ""}>
+                  <option value="">No tools</option>
+                  {options(gateways)}
+                </Select>
+              </Field>
+              <Field label="Tool approval">
+                <Select name="tool_approval" defaultValue={v.tool_approval ?? "auto"}>
+                  <option value="auto">Automatic: allowlisted tools run without asking</option>
+                  <option value="client">API clients approve each call</option>
+                </Select>
+              </Field>
+              <Field label="Max iterations" hint="tool-calling rounds per request">
+                <Input name="max_iterations" type="number" min={1} max={500} defaultValue={v.max_iterations} placeholder="30" />
+              </Field>
+            </Grid>
+            <Field label="Description" hint="optional">
+              <Input name="description" defaultValue={v.description} placeholder="Triages new GitHub issues" maxLength={1000} />
+            </Field>
+            <Field label="Instruction" hint="the agent's system prompt">
+              <Textarea name="instruction" defaultValue={v.instruction} required className="min-h-32"
+                placeholder={"You triage GitHub issues in acme/api. Label each new issue and summarize it."} />
+            </Field>
+            <Field label="Limit to tools" hint="optional; one tool name per line">
+              <Textarea name="tools" defaultValue={v.tools} placeholder={"list_issues\nissue_read"} className="min-h-14" />
+            </Field>
+          </>
+        )}
+
+        {kind === "model" ? (
+          <>
+            <Grid>
+              <Field label="Hugging Face model"><Input name="hf_repo" defaultValue={v.hf_repo} placeholder="Qwen/Qwen2.5-7B-Instruct" required /></Field>
+              <Field label="Revision" hint="branch, tag or commit"><Input name="revision" defaultValue={v.revision} placeholder="main" /></Field>
+              <Field label="GPUs" hint="tensor parallel size"><Input name="gpu_count" type="number" min={1} max={16} defaultValue={v.gpu_count ?? 1} /></Field>
+              <Field label="Max context length" hint="optional">
+                <Input name="max_model_len" defaultValue={v.max_model_len} type="number" min={0} placeholder="model default" />
+              </Field>
+              <Field label="GPU memory utilization">
+                <Input name="gpu_memory_utilization" defaultValue={v.gpu_memory_utilization} type="number" step="0.01" min={0.1} max={0.98} placeholder="0.90" />
+              </Field>
+              <Field label="HF token secret" hint="for gated models">
+                <Input name="hf_token_secret" defaultValue={v.hf_token_secret} placeholder="HF_TOKEN" pattern="[A-Z_][A-Z0-9_]*" />
+              </Field>
+            </Grid>
+            <Checkbox name="cpu" defaultChecked={v.cpu === "on"} label="Run on CPU"
+              hint="No GPU needed; slow, for tiny models such as HuggingFaceTB/SmolLM2-135M-Instruct (GPU fields are ignored)." />
+            <Field label="Extra vLLM arguments" hint="one per line">
+              <Textarea name="extra_args" defaultValue={v.extra_args} placeholder={"--enable-prefix-caching"} />
+            </Field>
+            <Checkbox name="license_ack" label="I have reviewed and accept this model's license" />
+          </>
+        ) : kind !== "app" ? null : (
+          <>
+            <Grid>
+              <Field label="Image"><Input name="image" defaultValue={v.image} placeholder="ghcr.io/open-webui/open-webui:main" required /></Field>
+              <Field label="Container port" hint="required with a domain">
+                <Input name="port" defaultValue={v.port} type="number" min={0} max={65535} placeholder="8080" />
+              </Field>
+              <Field label="Environment" hint="KEY=value, one per line"><Textarea name="env" defaultValue={v.env} placeholder={"WEBUI_AUTH=true"} /></Field>
+              <Field label="Secrets" hint="ENV_VAR=SECRET_NAME">
+                <Textarea name="secrets" defaultValue={v.secrets} placeholder={"OPENAI_API_KEY=MODEL_LLM_API_KEY"} />
+              </Field>
+            </Grid>
+            <Field label="Use models" hint="model service names, one per line; injects NAME_BASE_URL, NAME_API_KEY, NAME_MODEL">
+              <Textarea name="models" defaultValue={v.models} placeholder="llm" className="min-h-14" />
+            </Field>
+          </>
+        )}
+
+        {state.error && (
+          <Notice tone={state.code === "license_ack_required" ? "warning" : "danger"} className="mb-0">
+            {state.error}
+            {(state.code === "vram_insufficient" || state.code === "disk_insufficient") && (
+              <Checkbox name="force" label="Deploy anyway" className="mt-2" />
+            )}
+          </Notice>
+        )}
+        <div><Button disabled={pending}>{pending ? "Checking…" : "Deploy"}</Button></div>
+      </form>
+    </Card>
   );
 }
 
 export function ApiKeyForm({ project, disabled }: { project: string; disabled?: string }) {
   const [state, action, pending] = useActionState(createApiKey, empty);
   const v = state.values ?? {};
-  if (disabled) {
-    return (
-      <div className="card stack">
-        <h2>Create an API key</h2>
-        <div className="notice">{disabled}</div>
-      </div>
-    );
-  }
+  if (disabled) return <Notice tone="warning" title="API keys are unavailable">{disabled}</Notice>;
   return (
-    <form action={action} className="card stack">
-      <h2>Create an API key</h2>
-      <input type="hidden" name="project" value={project} />
-      <p className="hint">A key can call every model in this project through the gateway, and nothing in other projects. Leave a limit empty for no limit.</p>
-      <div className="grid2">
-        <label>Name<input name="name" defaultValue={v.name} placeholder="backend-prod" maxLength={64} required /></label>
-        <label>Expires after <span className="hint">days; empty = never</span>
-          <input name="expires_in_days" type="number" min={0} max={3650} defaultValue={v.expires_in_days} placeholder="never" />
-        </label>
-        <label>Requests per minute<input name="rpm_limit" type="number" min={0} defaultValue={v.rpm_limit} placeholder="no limit" /></label>
-        <label>Tokens per minute<input name="tpm_limit" type="number" min={0} defaultValue={v.tpm_limit} placeholder="no limit" /></label>
-        <label>Parallel requests<input name="max_parallel" type="number" min={0} defaultValue={v.max_parallel} placeholder="no limit" /></label>
-        <label>Budget <span className="hint">USD, only for models with a configured cost</span>
-          <input name="max_budget" type="number" min={0} step="0.01" defaultValue={v.max_budget} placeholder="no limit" />
-        </label>
-        <label>Budget resets every <span className="hint">e.g. 30d, 1mo; empty = lifetime</span>
-          <input name="budget_duration" defaultValue={v.budget_duration} placeholder="lifetime" pattern="[0-9]{1,4}(s|m|h|d|mo)" />
-        </label>
-      </div>
-      {state.error && <p className="error">{state.error}</p>}
+    <form action={action} className="flex flex-col gap-4">
+      <Hidden name="project" value={project} />
+      <Grid>
+        <Field label="Name"><Input name="name" defaultValue={v.name} placeholder="backend-prod" maxLength={64} required /></Field>
+        <Field label="Expires after" hint="days; empty = never">
+          <Input name="expires_in_days" type="number" min={0} max={3650} defaultValue={v.expires_in_days} placeholder="never" />
+        </Field>
+        <Field label="Requests per minute"><Input name="rpm_limit" type="number" min={0} defaultValue={v.rpm_limit} placeholder="no limit" /></Field>
+        <Field label="Tokens per minute"><Input name="tpm_limit" type="number" min={0} defaultValue={v.tpm_limit} placeholder="no limit" /></Field>
+        <Field label="Parallel requests"><Input name="max_parallel" type="number" min={0} defaultValue={v.max_parallel} placeholder="no limit" /></Field>
+        <Field label="Budget" hint="USD, models with a cost">
+          <Input name="max_budget" type="number" min={0} step="0.01" defaultValue={v.max_budget} placeholder="no limit" />
+        </Field>
+        <Field label="Budget resets every" hint="e.g. 30d, 1mo">
+          <Input name="budget_duration" defaultValue={v.budget_duration} placeholder="lifetime" pattern="[0-9]{1,4}(s|m|h|d|mo)" />
+        </Field>
+      </Grid>
+      <ErrorText>{state.error}</ErrorText>
       {state.result?.key && (
-        <div className="notice stack">
-          <b>Copy this key now. It is shown only once.</b>
-          <pre>{state.result.key}</pre>
-          {state.result.base_url && (
-            <pre>{`curl ${state.result.base_url}/chat/completions \\
+        <Notice tone="success" title="Copy this key now. It is shown only once." className="mb-0">
+          <div className="mt-2 flex flex-col gap-2">
+            <CodeBlock>{state.result.key}</CodeBlock>
+            {state.result.base_url && (
+              <CodeBlock>{`curl ${state.result.base_url}/chat/completions \\
   -H "Authorization: Bearer ${state.result.key}" -H "Content-Type: application/json" \\
-  -d '{"model":"${state.result.models.split(", ")[0] || `${project}/<model>`}","messages":[{"role":"user","content":"Hello"}]}'`}</pre>
-          )}
-          <span className="hint">Models: {state.result.models || "none yet; models deployed in this project are added automatically"}</span>
-        </div>
+  -d '{"model":"${state.result.models.split(", ")[0] || `${project}/<model>`}","messages":[{"role":"user","content":"Hello"}]}'`}</CodeBlock>
+            )}
+            <span className="text-xs text-fg-muted">Models: {state.result.models || "none yet; models deployed in this project are added automatically"}</span>
+          </div>
+        </Notice>
       )}
-      <div><button type="submit" disabled={pending}>{pending ? "Creating…" : "Create key"}</button></div>
+      <div><Button disabled={pending}>{pending ? "Creating…" : "Create key"}</Button></div>
     </form>
   );
 }
@@ -288,55 +274,56 @@ export function AllowMcpForm({ gateway, server, secrets, current }: {
   const chosen = new Set(current?.tools ?? []);
   const all = !current || chosen.size === 0;
   return (
-    <form action={action} className="card stack">
-      <h2>{current ? "Change what this project may use" : "Allow in this project"}</h2>
-      <input type="hidden" name="gateway" value={gateway} />
-      <input type="hidden" name="server" value={server.name} />
+    <Card title={current ? "Change what this project may use" : "Allow in this project"}>
+      <form action={action} className="flex flex-col gap-6">
+        <Hidden name="gateway" value={gateway} />
+        <Hidden name="server" value={server.name} />
 
-      {server.secrets.length > 0 && (
-        <div className="stack">
-          <b>Secrets</b>
-          <p className="hint">Map each secret to a project secret. The value goes only to this server&apos;s container. Missing one? Set it on the project page first.</p>
-          {server.secrets.map((s) => (
-            <label key={s.name}>{s.name} <span className="hint">{s.env}{s.description ? ` · ${s.description}` : ""}</span>
-              <select name={`secret:${s.name}`} defaultValue={current?.secrets?.[s.name] ?? ""} required>
-                <option value="">Choose a project secret</option>
-                {secrets.map((n) => <option key={n} value={n}>{n}</option>)}
-              </select>
-            </label>
-          ))}
-        </div>
-      )}
-
-      {server.settings.length > 0 && (
-        <div className="stack">
-          <b>Settings</b>
-          <div className="grid2">
-            {server.settings.map((s) => (
-              <label key={s.name}>{s.name}{s.required && " *"} <span className="hint">{s.description}</span>
-                <input name={`set:${s.name}`} defaultValue={current?.config?.[s.name]} required={s.required} />
-              </label>
+        {server.secrets.length > 0 && (
+          <div className="flex flex-col gap-3">
+            <div>
+              <h3>Secrets</h3>
+              <p className="text-xs text-fg-muted">Map each secret to a project secret. The value goes only to this server&apos;s container. Missing one? Set it on the project page first.</p>
+            </div>
+            {server.secrets.map((s) => (
+              <Field key={s.name} label={s.name} hint={`${s.env}${s.description ? ` · ${s.description}` : ""}`}>
+                <Select name={`secret:${s.name}`} defaultValue={current?.secrets?.[s.name] ?? ""} required>
+                  <option value="">Choose a project secret</option>
+                  {secrets.map((n) => <option key={n} value={n}>{n}</option>)}
+                </Select>
+              </Field>
             ))}
           </div>
-        </div>
-      )}
-
-      <div className="stack">
-        <b>Tools</b>
-        <label className="check"><input type="checkbox" name="all_tools" defaultChecked={all} /> All tools{server.dynamic_tools ? " (including ones discovered at runtime)" : ""}</label>
-        {tools.length > 0 && (
-          <>
-            <p className="hint">Or untick “All tools” and pick the ones agents may call. Anything else is rejected by the gateway.</p>
-            <div className="grid2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 4 }}>
-              {tools.map((t) => (
-                <label key={t} className="check"><input type="checkbox" name="tool" value={t} defaultChecked={chosen.has(t)} /> <code>{t}</code></label>
-              ))}
-            </div>
-          </>
         )}
-      </div>
-      {state.error && <div className="notice bad" style={{ whiteSpace: "pre-wrap" }}>{state.error}</div>}
-      <div><button type="submit" disabled={pending}>{pending ? "Saving…" : current ? "Save and redeploy the gateway" : "Allow and redeploy the gateway"}</button></div>
-    </form>
+
+        {server.settings.length > 0 && (
+          <div className="flex flex-col gap-3">
+            <h3>Settings</h3>
+            <Grid>
+              {server.settings.map((s) => (
+                <Field key={s.name} label={`${s.name}${s.required ? " *" : ""}`} hint={s.description}>
+                  <Input name={`set:${s.name}`} defaultValue={current?.config?.[s.name]} required={s.required} />
+                </Field>
+              ))}
+            </Grid>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-3">
+          <h3>Tools</h3>
+          <Checkbox name="all_tools" defaultChecked={all} label={`All tools${server.dynamic_tools ? " (including ones discovered at runtime)" : ""}`} />
+          {tools.length > 0 && (
+            <>
+              <p className="text-xs text-fg-muted">Or untick “All tools” and pick the ones agents may call. Anything else is rejected by the gateway.</p>
+              <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+                {tools.map((t) => <Checkbox key={t} name="tool" value={t} defaultChecked={chosen.has(t)} label={<code>{t}</code>} />)}
+              </div>
+            </>
+          )}
+        </div>
+        {state.error && <Notice tone="danger" className="mb-0">{state.error}</Notice>}
+        <div><Button disabled={pending}>{pending ? "Saving…" : current ? "Save and redeploy the gateway" : "Allow and redeploy the gateway"}</Button></div>
+      </form>
+    </Card>
   );
 }

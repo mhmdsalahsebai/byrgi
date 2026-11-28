@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { api, ApiError, type Catalog, type McpSpec, type Project, type Service } from "@/lib/api";
-import { Badge } from "@/components/ui";
+import { Badge, Button, Card, Checkbox, EmptyRow, Field, Input, Notice, PageHeader, Pill, Select, Sub, Table, Td, Th, THead, Tr } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -28,86 +28,79 @@ export default async function McpCatalog({ searchParams }: { searchParams: Promi
 
   return (
     <>
-      <div className="header">
-        <div>
-          <h1>Tools</h1>
-          <p className="muted">
-            MCP servers from Docker&apos;s catalog. Each project allows the servers and tools its agents may use; the project&apos;s MCP
-            gateway enforces that list and every call is recorded in the audit log.
-          </p>
-        </div>
-      </div>
+      <PageHeader title="Tools" description="MCP servers from Docker's catalog. Each project allows the servers and tools its agents may use; the project's MCP gateway enforces that list and every call is recorded in the audit log." />
 
-      <form className="card row" method="get">
-        <label>Project
-          <select name="project" defaultValue={project}>{projects.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}</select>
-        </label>
-        <label style={{ flex: 1 }}>Search
-          <input name="q" defaultValue={sp.q} placeholder="github, postgres, search…" />
-        </label>
-        <label>Category
-          <select name="category" defaultValue={sp.category ?? ""}>
-            <option value="">All</option>
-            {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-        </label>
-        <label className="check"><input type="checkbox" name="all" defaultChecked={!!sp.all} /> Include unsupported</label>
-        <button type="submit">Filter</button>
-      </form>
+      <Card>
+        <form method="get" className="flex flex-wrap items-end gap-3">
+          <Field label="Project" className="w-48">
+            <Select name="project" defaultValue={project}>{projects.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}</Select>
+          </Field>
+          <Field label="Search" className="min-w-48 flex-1"><Input name="q" defaultValue={sp.q} placeholder="github, postgres, search…" /></Field>
+          <Field label="Category" className="w-48">
+            <Select name="category" defaultValue={sp.category ?? ""}>
+              <option value="">All</option>
+              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+            </Select>
+          </Field>
+          <Checkbox name="all" defaultChecked={!!sp.all} label="Include unsupported" className="h-9 items-center" />
+          <Button>Filter</Button>
+        </form>
+      </Card>
 
       {project && (gateway ? (
-        <div className="card stack">
-          <div className="row" style={{ justifyContent: "space-between" }}>
-            <h2 style={{ margin: 0 }}>Allowed in {project}</h2>
-            <div className="row"><Badge status={gateway.status} /><Link href={`/services/${gateway.id}`}>Gateway {gateway.name} on {gateway.server_name}</Link></div>
-          </div>
+        <Card title={`Allowed in ${project}`}
+          actions={<><Badge status={gateway.status} /><Link href={`/services/${gateway.id}`} className="text-sm">Gateway {gateway.name} on {gateway.server_name}</Link></>}>
           {allowed.size === 0 ? (
-            <p className="muted">Nothing yet. Pick a server below and allow it.</p>
+            <p className="text-fg-muted">Nothing yet. Pick a server below and allow it.</p>
           ) : (
-            <div className="row">
+            <div className="flex flex-wrap gap-2">
               {[...allowed.values()].map((s) => (
-                <Link key={s.name} href={link(s.name)} className="badge s-running">
-                  {s.name} · {s.tools?.length ? `${s.tools.length} tool(s)` : "all tools"}
+                <Link key={s.name} href={link(s.name)} className="hover:no-underline">
+                  <Pill tone="success">{s.name} · {s.tools?.length ? `${s.tools.length} tool(s)` : "all tools"}</Pill>
                 </Link>
               ))}
             </div>
           )}
-        </div>
+        </Card>
       ) : (
-        <div className="notice">
+        <Notice>
           {project} has no MCP gateway yet. <Link href={`/services/new?kind=mcp&project=${encodeURIComponent(project)}`}>Deploy one</Link> to
           allow tools for its agents.
-        </div>
+        </Notice>
       ))}
 
       {catalogError ? (
-        <div className="notice bad">The catalog could not be loaded: {catalogError}</div>
+        <Notice tone="danger">The catalog could not be loaded: {catalogError}</Notice>
       ) : (
-        <div className="card table-wrap">
-          <table>
-            <thead><tr><th>Server</th><th>Category</th><th className="num">Tools</th><th>Secrets</th><th>Status</th></tr></thead>
+        <Card title="Catalog" flush>
+          <Table>
+            <THead><tr><Th>Server</Th><Th>Category</Th><Th num>Tools</Th><Th num>Secrets</Th><Th>Status</Th></tr></THead>
             <tbody>
               {catalog!.servers.map((s) => (
-                <tr key={s.name}>
-                  <td>
-                    <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
-                      {s.icon && <img src={s.icon} alt="" width={20} height={20} style={{ borderRadius: 4 }} />}
-                      <div>
-                        <Link href={link(s.name)}>{s.title}</Link> <code className="muted">{s.name}</code>
-                        <div className="hint" style={{ maxWidth: 560 }}>{s.description.length > 160 ? s.description.slice(0, 157) + "…" : s.description}</div>
+                <Tr key={s.name}>
+                  <Td className="max-w-xl">
+                    <div className="flex gap-3">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {s.icon ? <img src={s.icon} alt="" className="mt-0.5 size-5 shrink-0 rounded-sm" /> : <span className="size-5 shrink-0" />}
+                      <div className="min-w-0">
+                        <Link href={link(s.name)} className="font-medium">{s.title}</Link> <code className="text-fg-subtle">{s.name}</code>
+                        <Sub>{s.description.length > 160 ? s.description.slice(0, 157) + "…" : s.description}</Sub>
                       </div>
                     </div>
-                  </td>
-                  <td className="muted">{s.category}</td>
-                  <td className="num">{s.tool_count}{s.dynamic_tools ? "+" : ""}</td>
-                  <td className="muted">{s.secrets.length || ""}</td>
-                  <td>{allowed.has(s.name) ? <Badge status="active" /> : s.supported ? <span className="muted">available</span> : <span className="muted" title={s.unsupported_reason}>unsupported</span>}</td>
-                </tr>
+                  </Td>
+                  <Td muted>{s.category}</Td>
+                  <Td num>{s.tool_count}{s.dynamic_tools ? "+" : ""}</Td>
+                  <Td num muted>{s.secrets.length || ""}</Td>
+                  <Td>
+                    {allowed.has(s.name) ? <Badge status="active" /> : s.supported ? <span className="text-fg-muted">available</span>
+                      : <span className="text-fg-subtle" title={s.unsupported_reason}>unsupported</span>}
+                  </Td>
+                </Tr>
               ))}
+              {catalog!.servers.length === 0 && <EmptyRow cols={5}>No servers match.</EmptyRow>}
             </tbody>
-          </table>
-          {catalog!.servers.length === 0 && <p className="muted">No servers match.</p>}
-        </div>
+          </Table>
+        </Card>
       )}
     </>
   );

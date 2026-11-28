@@ -53,6 +53,11 @@ LiteLLM runs next to the API (`deploy/compose.yaml`) and is the only public way 
   service as `<project>/<service>` (`<project>/<env>/<service>` outside production) and removes anything Byrgi
   registered that no longer runs. LiteLLM calls the model at `https://<model domain>/v1` with the model's vLLM key, so a
   model needs a public domain with a valid certificate (Traefik + Let's Encrypt) to be in the gateway.
+- **Local models (no domain)**: a node on the same Docker host as the control plane can run its agent with
+  `--gateway-container byrgi-litellm-1` (or `BYRGI_GATEWAY_CONTAINER`). The agent attaches that container to every
+  project network (re-checked with each heartbeat, since recreating the container drops its networks) and reports it;
+  the reconciler then registers models without a domain at `http://<container>:8000/v1`. This joins the gateway to
+  every project's network, like Traefik, so use it only on a single-machine setup.
 - **API keys** belong to a project and may call only that project's models; the reconciler updates every key's model list
   as models come and go. Keys always include the placeholder model `byrgi-no-models`, because LiteLLM treats an empty
   list as "all models". Raw keys are shown once; Byrgi and LiteLLM store the same SHA-256 hash.
@@ -118,7 +123,8 @@ scripts/start.sh down     # stop (data stays in Docker volumes)
 
 | Key | Used for |
 |---|---|
-| `BYRGI_DASHBOARD_PASSWORD` | dashboard login (http://localhost:3000) |
+| `BYRGI_DASHBOARD_PASSWORD` | password of the first dashboard admin, `BYRGI_ADMIN_EMAIL` (default `admin@byrgi.local`), created on first start |
+| `BETTER_AUTH_SECRET` | signs dashboard sessions and OAuth tokens for MCP clients |
 | `BYRGI_ADMIN_TOKEN` | CLI and REST API (`Authorization: Bearer`) |
 | `BYRGI_MASTER_KEY`, `LITELLM_SALT_KEY` | encrypt stored secrets; **never change them after the first start** |
 | `POSTGRES_PASSWORD`, `LITELLM_MASTER_KEY` | internal |
@@ -153,8 +159,44 @@ byrgi cache gpu-1                  # cached weights; byrgi cache gpu-1 purge OWN
 byrgi delete <service-id>
 ```
 
+**No GPU?** Add `--cpu` (or tick "Run on CPU" in the dashboard) to run a model on the server's CPU with
+`vllm/vllm-openai-cpu`. It is slow and uses host RAM (1 GiB KV cache by default), so it is meant for tiny models and
+demos, for example `--repo HuggingFaceTB/SmolLM2-135M-Instruct --cpu --max-model-len 2048` (about 270 MB of weights,
+~3 GB RAM while running). CPU models start with `--enforce-eager` (skips a torch.compile warmup that can take 10+ minutes);
+pass `--vllm-arg=-O1` to compile anyway. A release runs next to the previous one until it is ready, so a machine with
+little RAM may need the old one stopped first.
+
 Model services are reachable inside their project network as `http://<name>:8000/v1`; the API key is stored as the
 secret `MODEL_<NAME>_API_KEY`. Apps that list `--model llm` also get `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` injected.
+
+## Dashboard
+
+**Accounts and roles** ([better-auth](https://www.better-auth.com)). The first start creates an admin from
+`BYRGI_ADMIN_EMAIL` / `BYRGI_DASHBOARD_PASSWORD`; sign-up is closed and admins add people on **Users**. Roles
+(`web/lib/permissions.ts`): **admin** (everything, including users, bans, impersonation), **operator** (deploy and
+operate services, keys, secrets, tools, playground), **viewer** (read-only). Every server action and API route checks
+the role on the server; hidden buttons are only cosmetic. Accounts live in the `auth` schema of the Byrgi database,
+migrated at startup.
+
+**Account page**: name, password (12+ characters), TOTP two-step authentication with backup codes, personal API keys,
+signed-in devices and connected MCP apps. Sign-in, 2FA and password changes are rate limited.
+
+**Playground** (`/playground`): chat with any running model through the gateway, with time to first token and
+tokens/s. The same endpoint works from scripts with a personal API key:
+
+```bash
+curl -N http://localhost:3000/api/chat -H "x-api-key: byrgi_..." -H "Content-Type: application/json" \
+  -d '{"model":"my-project/llm","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+**MCP**: the dashboard is an MCP server at `<BYRGI_WEB_PUBLIC_URL>/api/mcp` with OAuth 2.1 sign-in (dynamic client
+registration, consent screen). Tools: `list_projects`, `list_services`, `list_models`, `list_servers` (scope
+`byrgi:read`) and `chat` (scope `byrgi:chat`, needs a role that may use the playground). For example
+`claude mcp add --transport http byrgi http://localhost:3000/api/mcp`.
+
+**Design system**: Tailwind CSS v4. Tokens are in `web/app/globals.css` (Tailwind's default palette is removed),
+primitives in `web/components/ui`. `npm run lint:design` (also run before every build) rejects color literals,
+arbitrary values, inline styles, raw form/table elements outside the primitives and non-token colors.
 
 ## Development
 
@@ -163,7 +205,7 @@ Go is not required locally: `scripts/go.sh` runs the toolchain in `golang:1.26`.
 ```bash
 scripts/go.sh go test ./...
 scripts/go.sh go build -o bin/ ./cmd/...
-cd web && npm install && npm run build
+cd web && npm install && npm run check && npm run build
 ```
 
 ## Verified so far / not done yet

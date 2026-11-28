@@ -44,9 +44,10 @@ set_if_empty POSTGRES_PASSWORD "$(rand_hex 24)"
 set_if_empty BYRGI_MASTER_KEY "$(rand_b64 32)"
 set_if_empty BYRGI_ADMIN_TOKEN "$(rand_hex 32)"
 set_if_empty BYRGI_DASHBOARD_PASSWORD "$(rand_hex 12)"
+set_if_empty BETTER_AUTH_SECRET "$(rand_b64 32)"
 set_if_empty LITELLM_MASTER_KEY "sk-$(rand_hex 32)"
 set_if_empty LITELLM_SALT_KEY "$(rand_hex 32)"
 
 if $new; then echo "created $ENV_FILE (git-ignored, mode 600)"; else echo "$ENV_FILE is up to date"; fi
-echo "Dashboard password: BYRGI_DASHBOARD_PASSWORD, CLI/API admin token: BYRGI_ADMIN_TOKEN (both in deploy/.env)."
+echo "Dashboard: sign in as BYRGI_ADMIN_EMAIL (default admin@byrgi.local) with BYRGI_DASHBOARD_PASSWORD, CLI/API admin token: BYRGI_ADMIN_TOKEN (both in deploy/.env)."
 echo "Never change BYRGI_MASTER_KEY or LITELLM_SALT_KEY after first start: they encrypt stored secrets."

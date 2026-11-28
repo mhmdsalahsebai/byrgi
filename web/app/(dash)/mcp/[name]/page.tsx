@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { api, type CatalogServer, type McpSpec, type Secret, type Service } from "@/lib/api";
 import { AllowMcpForm } from "@/components/Forms";
+import { Button, ButtonLink, Card, DataList, Hidden, Notice, PageHeader } from "@/components/ui";
+import { can } from "@/lib/authz";
 import { removeMcpServer } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -10,62 +12,63 @@ export default async function McpServerPage({ params, searchParams }: {
 }) {
   const { name } = await params;
   const project = (await searchParams).project ?? "";
-  const [server, services, secrets] = await Promise.all([
+  const [server, services, secrets, canAllow] = await Promise.all([
     api<CatalogServer>(`/api/v1/mcp/catalog/${encodeURIComponent(name)}`),
     api<Service[]>(`/api/v1/services?project=${encodeURIComponent(project)}`),
     project ? api<Secret[]>(`/api/v1/projects/${encodeURIComponent(project)}/secrets`) : Promise.resolve([] as Secret[]),
+    can({ tools: ["allow"] }),
   ]);
   const gateway = services.find((s) => s.kind === "mcp" && s.environment === "production" && s.status !== "deleting");
   const current = (gateway?.spec as McpSpec | undefined)?.servers?.find((s) => s.name === name);
 
   return (
     <>
-      <div className="header">
-        <div>
-          <div className="row">
-            {server.icon && <img src={server.icon} alt="" width={32} height={32} style={{ borderRadius: 6 }} />}
-            <h1>{server.title}</h1>
-          </div>
-          <p className="muted">{server.description}</p>
-        </div>
-        <Link href={`/mcp?project=${encodeURIComponent(project)}`}>Back to the catalog</Link>
-      </div>
+      <PageHeader
+        title={<span className="flex items-center gap-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {server.icon && <img src={server.icon} alt="" className="size-8 rounded-md" />}
+          {server.title}
+        </span>}
+        description={server.description}
+        actions={<ButtonLink href={`/mcp?project=${encodeURIComponent(project)}`} variant="secondary">Back to the catalog</ButtonLink>} />
 
-      <div className="card grid2">
-        <div><div className="muted">Name</div><code>{server.name}</code></div>
-        <div><div className="muted">Image</div><code style={{ wordBreak: "break-all" }}>{server.image || "none"}</code></div>
-        <div><div className="muted">Source</div>{server.upstream ? <a href={server.upstream}>{server.upstream}</a> : "unknown"}</div>
-        <div><div className="muted">License</div>{server.license || "unknown"}</div>
-        {server.allow_hosts && <div><div className="muted">Network</div>{server.allow_hosts.join(", ")}</div>}
-      </div>
+      <Card>
+        <DataList items={[
+          { label: "Name", value: <code>{server.name}</code> },
+          { label: "Image", value: <code className="break-all">{server.image || "none"}</code> },
+          { label: "Source", value: server.upstream ? <a href={server.upstream}>{server.upstream}</a> : "unknown" },
+          { label: "License", value: server.license || "unknown" },
+          ...(server.allow_hosts ? [{ label: "Network", value: server.allow_hosts.join(", ") }] : []),
+        ]} />
+      </Card>
 
       {!server.supported ? (
-        <div className="notice bad">Byrgi cannot run this server yet: {server.unsupported_reason}</div>
+        <Notice tone="danger">Byrgi cannot run this server yet: {server.unsupported_reason}</Notice>
       ) : !project ? (
-        <div className="notice">Choose a project on the <Link href="/mcp">catalog page</Link> to allow this server.</div>
+        <Notice>Choose a project on the <Link href="/mcp">catalog page</Link> to allow this server.</Notice>
       ) : !gateway ? (
-        <div className="notice">{project} has no MCP gateway yet. <Link href={`/services/new?kind=mcp&project=${encodeURIComponent(project)}`}>Deploy one first.</Link></div>
+        <Notice>{project} has no MCP gateway yet. <Link href={`/services/new?kind=mcp&project=${encodeURIComponent(project)}`}>Deploy one first.</Link></Notice>
       ) : (
         <>
           {current && (
-            <div className="notice row" style={{ justifyContent: "space-between" }}>
-              <span>Allowed in {project}: {current.tools?.length ? current.tools.join(", ") : "all tools"}.</span>
+            <Notice tone="success" actions={canAllow && (
               <form action={removeMcpServer}>
-                <input type="hidden" name="gateway" value={gateway.id} />
-                <input type="hidden" name="server" value={name} />
-                <button className="danger small">Remove from {project}</button>
+                <Hidden name="gateway" value={gateway.id} />
+                <Hidden name="server" value={name} />
+                <Button variant="danger" size="sm">Remove from {project}</Button>
               </form>
-            </div>
+            )}>
+              Allowed in {project}: {current.tools?.length ? current.tools.join(", ") : "all tools"}.
+            </Notice>
           )}
-          <AllowMcpForm gateway={gateway.id} server={server} secrets={secrets.map((s) => s.name)} current={current} />
+          {canAllow && <AllowMcpForm gateway={gateway.id} server={server} secrets={secrets.map((s) => s.name)} current={current} />}
         </>
       )}
 
       {(server.tools?.length ?? 0) > 0 && (
-        <div className="card">
-          <h2>Tools ({server.tools!.length}{server.dynamic_tools ? ", more at runtime" : ""})</h2>
-          <div className="row" style={{ gap: 6 }}>{server.tools!.map((t) => <code key={t}>{t}</code>)}</div>
-        </div>
+        <Card title={`Tools (${server.tools!.length}${server.dynamic_tools ? ", more at runtime" : ""})`}>
+          <div className="flex flex-wrap gap-1.5">{server.tools!.map((t) => <code key={t}>{t}</code>)}</div>
+        </Card>
       )}
     </>
   );

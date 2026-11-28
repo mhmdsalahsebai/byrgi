@@ -1,99 +1,94 @@
 import { api, gib, type Server } from "@/lib/api";
 import { purgeCache } from "../actions";
 import { AddServerForm } from "@/components/Forms";
-import { Badge, ago } from "@/components/ui";
+import { Badge, Button, Card, DataList, Hidden, Notice, PageHeader, Table, Td, Th, THead, Tr, ago } from "@/components/ui";
 import AutoRefresh from "@/components/AutoRefresh";
+import { can } from "@/lib/authz";
 
 export const dynamic = "force-dynamic";
 
 export default async function ServersPage() {
-  const servers = await api<Server[]>("/api/v1/servers");
+  const [servers, canAdd, canPurge] = await Promise.all([api<Server[]>("/api/v1/servers"), can({ server: ["add"] }), can({ server: ["purge"] })]);
   return (
     <>
       <AutoRefresh ms={5000} active={servers.length === 0 || servers.some((s) => s.status !== "online")} />
-      <div className="header">
-        <div>
-          <h1>Servers</h1>
-          <p className="muted">GPU and CPU machines running the Byrgi agent. You pick the server for each deployment.</p>
-        </div>
-      </div>
+      <PageHeader title="Servers" description="GPU and CPU machines running the Byrgi agent. You pick the server for each deployment." />
 
-      <AddServerForm />
+      {canAdd && <AddServerForm />}
 
-      {servers.map((s) => (
-        <div className="card stack" key={s.id}>
-          <div className="row" style={{ justifyContent: "space-between" }}>
-            <div className="row">
-              <h2 style={{ margin: 0 }}>{s.name}</h2>
-              <Badge status={s.status} />
-            </div>
-            <span className="muted">last seen {ago(s.last_seen_at)} · agent {s.agent_version || "-"}</span>
-          </div>
-          {s.status === "pending" ? (
-            <p className="muted">Joined, waiting for the agent to connect.</p>
-          ) : (
-            <>
-              <div className="grid2">
-                <div><div className="muted">Host</div>{s.capabilities.hostname} · {s.capabilities.os}</div>
-                <div><div className="muted">CPU / RAM</div>{s.capabilities.cpu_count} cores · {gib(s.capabilities.memory_bytes)}</div>
-                <div><div className="muted">Docker</div>{s.capabilities.docker_version || "-"}</div>
-                <div><div className="muted">Model cache disk</div>{gib(s.capabilities.disk_free_bytes)} free of {gib(s.capabilities.disk_total_bytes)}</div>
-                <div><div className="muted">NVIDIA driver / CUDA</div>{s.capabilities.nvidia_driver_version || "-"} / {s.capabilities.cuda_version || "-"}</div>
-                <div><div className="muted">Container Toolkit</div>{s.capabilities.nvidia_container_toolkit ? "yes" : "no"}</div>
-              </div>
-              {(s.capabilities.gpus?.length ?? 0) > 0 && (
-                <div className="table-wrap">
-                  <table>
-                    <thead><tr><th>GPU</th><th>Name</th><th>VRAM used / total</th><th>Compute</th></tr></thead>
-                    <tbody>
-                      {s.capabilities.gpus!.map((g) => (
-                        <tr key={g.index}>
-                          <td>{g.index}</td><td>{g.name}</td>
-                          <td>{gib(g.memory_used_bytes)} / {gib(g.memory_total_bytes)}</td>
-                          <td>{g.compute_capability}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {(s.capabilities.model_cache?.length ?? 0) > 0 && (
-                <div className="table-wrap">
-                  <table>
-                    <thead><tr><th>Cached model</th><th>Commit</th><th className="num">Size</th><th>State</th><th /></tr></thead>
-                    <tbody>
-                      {s.capabilities.model_cache!.map((c) => (
-                        <tr key={c.repo + c.commit}>
-                          <td>{c.repo}</td>
-                          <td><code>{c.commit.slice(0, 12)}</code></td>
-                          <td className="num">{gib(c.bytes)}</td>
-                          <td>
-                            <span className={`badge s-${c.complete ? "verified" : "partial"}`}>{c.complete ? "verified" : "partial"}</span>
-                            {c.in_use && <span className="hint"> · in use</span>}
-                          </td>
-                          <td>
-                            {!c.in_use && (
-                              <form action={purgeCache}>
-                                <input type="hidden" name="server_id" value={s.id} />
-                                <input type="hidden" name="repo" value={c.repo} />
-                                <input type="hidden" name="commit" value={c.commit} />
-                                <button className="danger small" title="Delete these weights from the server">Delete</button>
-                              </form>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <p className="hint">Weights in use by a container cannot be deleted. Partial downloads resume on the next deploy.</p>
-                </div>
-              )}
-              {s.capabilities.warnings?.map((w) => <div key={w} className="notice">{w}</div>)}
-            </>
-          )}
-          <code className="muted">{s.id}</code>
-        </div>
-      ))}
+      {servers.map((s) => {
+        const c = s.capabilities;
+        return (
+          <Card key={s.id} title={<span className="flex items-center gap-2.5">{s.name} <Badge status={s.status} /></span>}
+            description={`last seen ${ago(s.last_seen_at)} · agent ${s.agent_version || "-"}`}>
+            {s.status === "pending" ? (
+              <p className="text-fg-muted">Joined, waiting for the agent to connect.</p>
+            ) : (
+              <>
+                <DataList className="lg:grid-cols-3" items={[
+                  { label: "Host", value: `${c.hostname} · ${c.os}` },
+                  { label: "CPU / RAM", value: `${c.cpu_count} cores · ${gib(c.memory_bytes)}` },
+                  { label: "Docker", value: c.docker_version || "-" },
+                  { label: "Model cache disk", value: `${gib(c.disk_free_bytes)} free of ${gib(c.disk_total_bytes)}` },
+                  { label: "NVIDIA driver / CUDA", value: `${c.nvidia_driver_version || "-"} / ${c.cuda_version || "-"}` },
+                  { label: "Container Toolkit", value: c.nvidia_container_toolkit ? "yes" : "no" },
+                ]} />
+                {(c.gpus?.length ?? 0) > 0 && (
+                  <div className="overflow-hidden rounded-md border border-border">
+                    <Table>
+                      <THead><tr><Th>GPU</Th><Th>Name</Th><Th>VRAM used / total</Th><Th>Compute</Th></tr></THead>
+                      <tbody>
+                        {c.gpus!.map((g) => (
+                          <Tr key={g.index}>
+                            <Td>{g.index}</Td><Td>{g.name}</Td>
+                            <Td>{gib(g.memory_used_bytes)} / {gib(g.memory_total_bytes)}</Td>
+                            <Td>{g.compute_capability}</Td>
+                          </Tr>
+                        ))}
+                      </tbody>
+                    </Table>
+                  </div>
+                )}
+                {(c.model_cache?.length ?? 0) > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <div className="overflow-hidden rounded-md border border-border">
+                      <Table>
+                        <THead><tr><Th>Cached model</Th><Th>Commit</Th><Th num>Size</Th><Th>State</Th><Th /></tr></THead>
+                        <tbody>
+                          {c.model_cache!.map((m) => (
+                            <Tr key={m.repo + m.commit}>
+                              <Td>{m.repo}</Td>
+                              <Td><code>{m.commit.slice(0, 12)}</code></Td>
+                              <Td num>{gib(m.bytes)}</Td>
+                              <Td>
+                                <Badge status={m.complete ? "verified" : "partial"} />
+                                {m.in_use && <span className="ml-1.5 text-xs text-fg-muted">in use</span>}
+                              </Td>
+                              <Td>
+                                {canPurge && !m.in_use && (
+                                  <form action={purgeCache}>
+                                    <Hidden name="server_id" value={s.id} />
+                                    <Hidden name="repo" value={m.repo} />
+                                    <Hidden name="commit" value={m.commit} />
+                                    <Button variant="danger" size="sm" title="Delete these weights from the server">Delete</Button>
+                                  </form>
+                                )}
+                              </Td>
+                            </Tr>
+                          ))}
+                        </tbody>
+                      </Table>
+                    </div>
+                    <p className="text-xs text-fg-muted">Weights in use by a container cannot be deleted. Partial downloads resume on the next deploy.</p>
+                  </div>
+                )}
+                {c.warnings?.map((w) => <Notice key={w} className="mb-0">{w}</Notice>)}
+              </>
+            )}
+            <code className="self-start text-fg-subtle">{s.id}</code>
+          </Card>
+        );
+      })}
     </>
   );
 }

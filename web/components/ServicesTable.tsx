@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Service } from "@/lib/api";
-import { Badge } from "@/components/ui";
+import { Badge, Card, EmptyRow, Sub, Table, Td, Th, THead, Tr } from "@/components/ui";
 
 export function kindLabel(s: Service): string {
   switch (s.kind) {
@@ -11,32 +11,28 @@ export function kindLabel(s: Service): string {
   }
 }
 
-export default function ServicesTable({ services }: { services: Service[] }) {
-  if (services.length === 0)
-    return (
-      <div className="card">
-        <p>No services yet. <Link href="/services/new">Deploy your first model or app.</Link></p>
-      </div>
-    );
+export default function ServicesTable({ services, title = "Services" }: { services: Service[]; title?: string }) {
   return (
-    <div className="card table-wrap">
-      <table>
-        <thead>
-          <tr><th>Name</th><th>Project</th><th>Kind</th><th>Server</th><th>Status</th><th>Endpoint</th></tr>
-        </thead>
+    <Card title={title} flush>
+      <Table>
+        <THead>
+          <tr><Th>Name</Th><Th>Kind</Th><Th>Server</Th><Th>Status</Th><Th>Endpoint</Th></tr>
+        </THead>
         <tbody>
           {services.map((s) => (
-            <tr key={s.id}>
-              <td><Link href={`/services/${s.id}`}>{s.name}</Link></td>
-              <td>{s.project}/{s.environment}</td>
-              <td>{kindLabel(s)}</td>
-              <td>{s.server_name}</td>
-              <td><Badge status={s.status} /></td>
-              <td>{s.endpoint ? <code>{s.endpoint}</code> : <span className="muted">internal</span>}</td>
-            </tr>
+            <Tr key={s.id}>
+              <Td><Link href={`/services/${s.id}`} className="font-medium">{s.name}</Link><Sub>{s.project}/{s.environment}</Sub></Td>
+              <Td muted>{kindLabel(s)}</Td>
+              <Td>{s.server_name}</Td>
+              <Td><Badge status={s.status} /></Td>
+              <Td>{s.endpoint ? <code>{s.endpoint}</code> : <span className="text-fg-subtle">internal</span>}</Td>
+            </Tr>
           ))}
+          {services.length === 0 && (
+            <EmptyRow cols={5}>No services yet. <Link href="/services/new">Deploy your first model or app.</Link></EmptyRow>
+          )}
         </tbody>
-      </table>
-    </div>
+      </Table>
+    </Card>
   );
 }

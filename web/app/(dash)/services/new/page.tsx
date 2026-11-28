@@ -1,6 +1,9 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { api, gib, type Project, type Server, type Service } from "@/lib/api";
 import { DeployForm, type DeployKind } from "@/components/Forms";
+import { Card, PageHeader, Tabs } from "@/components/ui";
+import { can } from "@/lib/authz";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +15,7 @@ const KINDS: { kind: DeployKind; label: string; about: string }[] = [
 ];
 
 export default async function NewService({ searchParams }: { searchParams: Promise<{ kind?: string; project?: string }> }) {
+  if (!(await can({ service: ["deploy"] }))) redirect("/services");
   const sp = await searchParams;
   const k = KINDS.find((x) => x.kind === sp.kind) ?? KINDS[0];
   const kind = k.kind;
@@ -24,23 +28,16 @@ export default async function NewService({ searchParams }: { searchParams: Promi
 
   return (
     <>
-      <div className="header">
-        <div>
-          <h1>Deploy</h1>
-          <p className="muted">{k.about}</p>
-        </div>
-      </div>
-      <div className="tabs">
-        {KINDS.map((x) => (
-          <Link key={x.kind} href={`/services/new?kind=${x.kind}`} className={kind === x.kind ? "active" : ""}>{x.label}</Link>
-        ))}
+      <PageHeader title="Deploy" description={k.about} />
+      <div className="mb-5">
+        <Tabs items={KINDS.map((x) => ({ href: `/services/new?kind=${x.kind}`, label: x.label, active: kind === x.kind }))} />
       </div>
       {projects.length === 0 || usable.length === 0 ? (
-        <div className="card">
+        <Card>
           <p>You need {projects.length === 0 && <Link href="/projects">a project</Link>}
             {projects.length === 0 && usable.length === 0 && " and "}
             {usable.length === 0 && <Link href="/servers">a connected server</Link>} first.</p>
-        </div>
+        </Card>
       ) : (
         <DeployForm
           key={kind}

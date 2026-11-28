@@ -1,35 +1,21 @@
-import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
-import { COOKIE, issue, maxAge } from "@/lib/session";
+import { Logo } from "@/components/Brand";
+import { SignInForm } from "@/components/auth/SignInForm";
 
-async function login(formData: FormData) {
-  "use server";
-  const expected = process.env.BYRGI_DASHBOARD_PASSWORD;
-  if (!expected || formData.get("password") !== expected) redirect("/login?error=1");
-  (await cookies()).set(COOKIE, await issue(), {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production" && process.env.BYRGI_INSECURE_COOKIE !== "1",
-    maxAge,
-    path: "/",
-  });
-  redirect("/");
-}
+export const metadata = { title: "Sign in · Byrgi" };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const { error } = await searchParams;
+export default function LoginPage() {
   return (
-    <div className="login">
-      <form action={login} className="card stack">
-        <h1>Byrgi</h1>
-        <p className="muted">Sign in to manage your AI infrastructure.</p>
-        <label>
-          Dashboard password
-          <input type="password" name="password" autoFocus required />
-        </label>
-        {error && <p className="error">Wrong password.</p>}
-        <button type="submit">Sign in</button>
-      </form>
+    <div className="grid min-h-screen place-items-center bg-subtle px-4 py-12">
+      <div className="w-full max-w-sm">
+        <div className="mb-6 flex items-center justify-center gap-2.5">
+          <Logo className="size-9" />
+          <span className="text-xl font-semibold tracking-tight">Byrgi</span>
+        </div>
+        <div className="rounded-lg border border-border bg-surface p-6 shadow-card">
+          <SignInForm />
+        </div>
+        <p className="mt-4 text-center text-xs text-fg-subtle">Accounts are created by an admin on the Users page.</p>
+      </div>
     </div>
   );
 }

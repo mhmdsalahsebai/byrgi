@@ -1,35 +1,32 @@
 import Link from "next/link";
 import { api, type Project } from "@/lib/api";
 import { CreateProjectForm } from "@/components/Forms";
+import { Card, EmptyRow, PageHeader, Table, Td, Th, THead, Tr } from "@/components/ui";
+import { can } from "@/lib/authz";
 
 export const dynamic = "force-dynamic";
 
 export default async function ProjectsPage() {
-  const projects = await api<Project[]>("/api/v1/projects");
+  const [projects, canCreate] = await Promise.all([api<Project[]>("/api/v1/projects"), can({ project: ["create"] })]);
   return (
     <>
-      <div className="header">
-        <div>
-          <h1>Projects</h1>
-          <p className="muted">Each project environment gets its own isolated Docker network and its own secrets.</p>
-        </div>
-      </div>
-      <CreateProjectForm />
-      <div className="card table-wrap">
-        <table>
-          <thead><tr><th>Slug</th><th>Name</th><th>Environments</th></tr></thead>
+      <PageHeader title="Projects" description="Each project environment gets its own isolated Docker network and its own secrets." />
+      {canCreate && <CreateProjectForm />}
+      <Card title="All projects" flush>
+        <Table>
+          <THead><tr><Th>Slug</Th><Th>Name</Th><Th>Environments</Th></tr></THead>
           <tbody>
             {projects.map((p) => (
-              <tr key={p.id}>
-                <td><Link href={`/projects/${p.slug}`}>{p.slug}</Link></td>
-                <td>{p.name}</td>
-                <td>{p.environments.join(", ")}</td>
-              </tr>
+              <Tr key={p.id}>
+                <Td><Link href={`/projects/${p.slug}`} className="font-medium">{p.slug}</Link></Td>
+                <Td>{p.name}</Td>
+                <Td muted>{p.environments.join(", ")}</Td>
+              </Tr>
             ))}
-            {projects.length === 0 && <tr><td colSpan={3} className="muted">No projects yet.</td></tr>}
+            {projects.length === 0 && <EmptyRow cols={3}>No projects yet.</EmptyRow>}
           </tbody>
-        </table>
-      </div>
+        </Table>
+      </Card>
     </>
   );
 }

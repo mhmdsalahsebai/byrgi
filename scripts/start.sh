@@ -40,7 +40,7 @@ wait_for "gateway" "http://localhost:$GW_PORT/health/liveliness" || true
 cat <<EOF
 
 Byrgi is running:
-  dashboard  http://localhost:$WEB_PORT   (password: BYRGI_DASHBOARD_PASSWORD in deploy/.env)
+  dashboard  http://localhost:$WEB_PORT   (admin@byrgi.local / BYRGI_DASHBOARD_PASSWORD in deploy/.env)
   API        http://localhost:$API_PORT   (admin token: BYRGI_ADMIN_TOKEN in deploy/.env)
   gateway    http://localhost:$GW_PORT/v1 (OpenAI-compatible; keys are created per project)
 

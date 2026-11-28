@@ -1,31 +1,31 @@
 import Link from "next/link";
 import { api, num, type Project, type Usage, type UsageRow } from "@/lib/api";
+import { BarChart, Card, EmptyRow, Notice, PageHeader, Stat, Stats, Table, Tabs, Td, Th, THead, Tr } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
 const PERIODS = [1, 7, 30, 90];
 
-function Table({ title, label, rows, name }: { title: string; label: string; rows: UsageRow[]; name: (r: UsageRow) => React.ReactNode }) {
+function UsageTable({ title, label, rows, name }: { title: string; label: string; rows: UsageRow[]; name: (r: UsageRow) => React.ReactNode }) {
   return (
-    <div className="card table-wrap">
-      <h2>{title}</h2>
-      <table>
-        <thead><tr><th>{label}</th><th className="num">Requests</th><th className="num">Errors</th><th className="num">Prompt</th><th className="num">Completion</th><th className="num">Total tokens</th></tr></thead>
+    <Card title={title} flush>
+      <Table>
+        <THead><tr><Th>{label}</Th><Th num>Requests</Th><Th num>Errors</Th><Th num>Prompt</Th><Th num>Completion</Th><Th num>Total tokens</Th></tr></THead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={i}>
-              <td>{name(r)}</td>
-              <td className="num">{num(r.requests)}</td>
-              <td className="num">{r.errors ? num(r.errors) : <span className="muted">0</span>}</td>
-              <td className="num">{num(r.prompt_tokens)}</td>
-              <td className="num">{num(r.completion_tokens)}</td>
-              <td className="num">{num(r.total_tokens)}</td>
-            </tr>
+            <Tr key={i}>
+              <Td>{name(r)}</Td>
+              <Td num>{num(r.requests)}</Td>
+              <Td num>{r.errors ? <span className="text-danger">{num(r.errors)}</span> : <span className="text-fg-subtle">0</span>}</Td>
+              <Td num>{num(r.prompt_tokens)}</Td>
+              <Td num>{num(r.completion_tokens)}</Td>
+              <Td num>{num(r.total_tokens)}</Td>
+            </Tr>
           ))}
-          {rows.length === 0 && <tr><td colSpan={6} className="muted">No requests in this period.</td></tr>}
+          {rows.length === 0 && <EmptyRow cols={6}>No requests in this period.</EmptyRow>}
         </tbody>
-      </table>
-    </div>
+      </Table>
+    </Card>
   );
 }
 
@@ -51,47 +51,39 @@ export default async function UsagePage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <div className="header">
-        <div>
-          <h1>Usage</h1>
-          <p className="muted">Requests and tokens through the gateway, copied from LiteLLM&apos;s spend logs about once a minute.</p>
-        </div>
+      <PageHeader title="Usage" description="Requests and tokens through the gateway, copied from LiteLLM's spend logs about once a minute." />
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <Tabs items={PERIODS.map((d) => ({ href: href(d, project), label: d === 1 ? "24h" : `${d} days`, active: d === days }))} />
+        <Tabs items={[{ href: href(days, ""), label: "All projects", active: project === "" },
+          ...projects.map((p) => ({ href: href(days, p.slug), label: p.slug, active: project === p.slug }))]} />
       </div>
-      <div className="row" style={{ marginBottom: 16, justifyContent: "space-between" }}>
-        <div className="tabs" style={{ margin: 0 }}>
-          {PERIODS.map((d) => <Link key={d} href={href(d, project)} className={d === days ? "active" : ""}>{d === 1 ? "24h" : `${d} days`}</Link>)}
-        </div>
-        <div className="tabs" style={{ margin: 0, flexWrap: "wrap" }}>
-          <Link href={href(days, "")} className={project === "" ? "active" : ""}>All projects</Link>
-          {projects.map((p) => <Link key={p.slug} href={href(days, p.slug)} className={project === p.slug ? "active" : ""}>{p.slug}</Link>)}
-        </div>
-      </div>
-      {!usage.tracking && <div className="notice" style={{ marginBottom: 16 }}>Usage tracking is off: set BYRGI_LITELLM_DATABASE_URL on the server.</div>}
+      {!usage.tracking && <Notice>Usage tracking is off: set BYRGI_LITELLM_DATABASE_URL on the server.</Notice>}
 
-      <div className="stats">
-        <div className="stat"><div className="muted">Requests</div><div className="v">{num(usage.totals.requests)}</div></div>
-        <div className="stat"><div className="muted">Rejected or failed</div><div className="v">{num(usage.totals.errors)}</div><div className="hint">auth, rate limits, upstream errors</div></div>
-        <div className="stat"><div className="muted">Prompt tokens</div><div className="v">{num(usage.totals.prompt_tokens)}</div></div>
-        <div className="stat"><div className="muted">Completion tokens</div><div className="v">{num(usage.totals.completion_tokens)}</div></div>
-        <div className="stat"><div className="muted">Total tokens</div><div className="v">{num(usage.totals.total_tokens)}</div></div>
-      </div>
+      <Stats>
+        <Stat label="Requests" value={num(usage.totals.requests)} />
+        <Stat label="Rejected or failed" value={num(usage.totals.errors)} hint="auth, rate limits, upstream errors" />
+        <Stat label="Prompt tokens" value={num(usage.totals.prompt_tokens)} />
+        <Stat label="Completion tokens" value={num(usage.totals.completion_tokens)} />
+        <Stat label="Total tokens" value={num(usage.totals.total_tokens)} />
+      </Stats>
 
       {days > 1 && (
-        <div className="card">
-          <h2>Tokens per day</h2>
-          <div className="bars" role="img" aria-label="Tokens per day">
-            {series.map((s) => (
-              <div key={s.day} style={{ height: `${Math.max(s.tokens ? 2 : 0, (s.tokens / peak) * 100)}%` }}
-                title={`${s.day}: ${s.tokens.toLocaleString("en-US")} tokens, ${s.requests.toLocaleString("en-US")} requests`} />
-            ))}
+        <Card title="Tokens per day">
+          <div>
+            <BarChart label="Tokens per day" data={series.map((s) => ({
+              key: s.day, value: s.tokens,
+              title: `${s.day}: ${s.tokens.toLocaleString("en-US")} tokens, ${s.requests.toLocaleString("en-US")} requests`,
+            }))} />
+            <div className="mt-1 flex justify-between text-xs text-fg-subtle">
+              <span>{series[0].day}</span><span>peak {num(peak)} tokens</span><span>{series[series.length - 1].day}</span>
+            </div>
           </div>
-          <div className="bars-axis"><span>{series[0].day}</span><span>peak {num(peak)} tokens</span><span>{series[series.length - 1].day}</span></div>
-        </div>
+        </Card>
       )}
 
-      <Table title="By model" label="Model" rows={usage.by_model} name={(r) => <code>{r.key || "unknown"}</code>} />
-      <Table title="By API key" label="Key" rows={usage.by_key}
-        name={(r) => r.project ? <><Link href={`/projects/${encodeURIComponent(r.project)}`}>{r.project}</Link> / {r.name}</> : <span className="muted">{r.name}</span>} />
+      <UsageTable title="By model" label="Model" rows={usage.by_model} name={(r) => <code>{r.key || "unknown"}</code>} />
+      <UsageTable title="By API key" label="Key" rows={usage.by_key}
+        name={(r) => r.project ? <><Link href={`/projects/${encodeURIComponent(r.project)}`}>{r.project}</Link> / {r.name}</> : <span className="text-fg-muted">{r.name}</span>} />
     </>
   );
 }

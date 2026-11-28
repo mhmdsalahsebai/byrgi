@@ -1,18 +1,17 @@
-import Link from "next/link";
 import { api, type Service } from "@/lib/api";
 import ServicesTable from "@/components/ServicesTable";
+import { ButtonLink, PageHeader } from "@/components/ui";
+import { can } from "@/lib/authz";
 
 export const dynamic = "force-dynamic";
 
 export default async function ServicesPage() {
-  const services = await api<Service[]>("/api/v1/services");
+  const [services, canDeploy] = await Promise.all([api<Service[]>("/api/v1/services"), can({ service: ["deploy"] })]);
   return (
     <>
-      <div className="header">
-        <h1>Services</h1>
-        <Link className="button" href="/services/new">Deploy</Link>
-      </div>
-      <ServicesTable services={services} />
+      <PageHeader title="Services" description="Models, apps, agents and MCP gateways across all projects."
+        actions={canDeploy && <ButtonLink href="/services/new">Deploy</ButtonLink>} />
+      <ServicesTable services={services} title="All services" />
     </>
   );
 }

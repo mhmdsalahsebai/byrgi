@@ -72,11 +72,24 @@ services:
     build: ../web
     image: byrgi/web:dev
     restart: unless-stopped
-    depends_on: [server]
+    depends_on:
+      server:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     environment:
       BYRGI_API_URL: http://server:8080
       BYRGI_ADMIN_TOKEN: ${BYRGI_ADMIN_TOKEN}
+      # Dashboard accounts (better-auth) live in the "auth" schema of the Byrgi database.
+      BYRGI_AUTH_DATABASE_URL: postgres://byrgi:${POSTGRES_PASSWORD}@postgres:5432/byrgi?sslmode=disable
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET}
+      BETTER_AUTH_URL: ${BYRGI_WEB_PUBLIC_URL:-http://localhost:3000}
+      # First admin, created once when there are no users.
+      BYRGI_ADMIN_EMAIL: ${BYRGI_ADMIN_EMAIL:-admin@byrgi.local}
       BYRGI_DASHBOARD_PASSWORD: ${BYRGI_DASHBOARD_PASSWORD:?set BYRGI_DASHBOARD_PASSWORD}
+      # Playground and MCP chat tool call models through the gateway.
+      BYRGI_GATEWAY_URL: http://litellm:4000
+      BYRGI_GATEWAY_MASTER_KEY: ${LITELLM_MASTER_KEY}
     ports:
       - "${BYRGI_WEB_PORT:-3000}:3000"
 
