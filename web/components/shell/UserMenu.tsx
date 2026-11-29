@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { CaretUpDown, Gear, SignOut } from "@phosphor-icons/react";
+import { BookOpen, CaretUpDown, Gear, GithubLogo, SignOut } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import { Avatar, Badge } from "@/components/ui";
+import { links } from "@/lib/links";
 
 export function UserMenu({ name, email, role, impersonating }: { name: string; email: string; role: string; impersonating: boolean }) {
   const [open, setOpen] = useState(false);
@@ -41,6 +42,15 @@ export function UserMenu({ name, email, role, impersonating }: { name: string; e
             className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-fg hover:bg-subtle hover:text-fg hover:no-underline">
             <Gear className="size-4 text-fg-muted" aria-hidden /> Account settings
           </Link>
+          <a href={links.docs} target="_blank" rel="noreferrer" role="menuitem" onClick={() => setOpen(false)}
+            className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-fg hover:bg-subtle hover:text-fg hover:no-underline">
+            <BookOpen className="size-4 text-fg-muted" aria-hidden /> Documentation
+          </a>
+          <a href={links.github} target="_blank" rel="noreferrer" role="menuitem" onClick={() => setOpen(false)}
+            className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-fg hover:bg-subtle hover:text-fg hover:no-underline">
+            <GithubLogo className="size-4 text-fg-muted" aria-hidden /> GitHub
+          </a>
+          <div className="my-1 border-t border-border" />
           <button type="button" role="menuitem" onClick={signOut}
             className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm text-danger hover:bg-danger-soft">
             <SignOut className="size-4" aria-hidden /> {impersonating ? "Stop impersonating" : "Sign out"}

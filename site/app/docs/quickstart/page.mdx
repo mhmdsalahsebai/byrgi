@@ -10,7 +10,16 @@ This guide starts the control plane on one machine, adds that machine as a node,
 - An NVIDIA GPU with the container toolkit, **or** a CPU-only box for tiny models
 - Go is not required: `scripts/go.sh` runs the toolchain in a container
 
-## 1. Start the control plane
+## 1. Get the code
+
+Byrgi lives on GitHub at [mhmdsalahsebai/byrgi](https://github.com/mhmdsalahsebai/byrgi):
+
+```bash
+git clone https://github.com/mhmdsalahsebai/byrgi.git
+cd byrgi
+```
+
+## 2. Start the control plane
 
 ```bash
 scripts/start.sh          # first run creates deploy/.env with random credentials
@@ -24,7 +33,7 @@ This brings up the API on `:8080`, the dashboard on `:3000`, the gateway on `:40
 grep ^BYRGI_DASHBOARD_PASSWORD= deploy/.env
 ```
 
-## 2. Install the CLI and log in
+## 3. Install the CLI and log in
 
 ```bash
 scripts/go.sh go build -o bin/ ./cmd/...
@@ -32,7 +41,7 @@ bin/byrgi login --api http://localhost:8080 \
   --token "$(grep ^BYRGI_ADMIN_TOKEN= deploy/.env | cut -d= -f2-)"
 ```
 
-## 3. Add a server
+## 4. Add a server
 
 ```bash
 byrgi projects create demo
@@ -41,7 +50,7 @@ byrgi servers add gpu-1   # prints an install command; run it as root on the nod
 
 The node agent dials out to the control plane over mutual TLS. No inbound ports or SSH are needed.
 
-## 4. Deploy a model
+## 5. Deploy a model
 
 ```bash
 byrgi deploy model --project demo --server gpu-1 --name llm \
@@ -53,7 +62,7 @@ byrgi status <service-id>
 
 > **No GPU?** Add `--cpu` and pick a tiny model, for example `--repo HuggingFaceTB/SmolLM2-135M-Instruct --cpu --max-model-len 2048` (about 270 MB of weights, ~3 GB of RAM while running).
 
-## 5. Call it
+## 6. Call it
 
 ```bash
 KEY=$(byrgi keys demo create backend --rpm 60 --tpm 100000)

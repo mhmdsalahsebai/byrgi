@@ -142,6 +142,7 @@ byrgi tool-calls --project demo
 ## Run the control plane
 
 ```bash
+git clone https://github.com/mhmdsalahsebai/byrgi.git && cd byrgi
 scripts/start.sh          # first run: creates deploy/.env with random credentials, builds, starts, waits until healthy
 scripts/start.sh status   # containers
 scripts/start.sh logs     # follow logs
