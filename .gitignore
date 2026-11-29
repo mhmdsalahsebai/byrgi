@@ -6,3 +6,11 @@ web/.next/
 .env
 *.part
 *.tsbuildinfo
+.vercel/
+
+# Local planning notes (roadmaps, milestone plans): keep them out of the repo
+PLAN.md
+PLAN*.md
+*.plan.md
+plans/
+.claude/plans/

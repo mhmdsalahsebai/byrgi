@@ -41,7 +41,7 @@ export function PageHeader({ title, description, actions, badge }: {
               </button>
               {open && (
                 <div id={id} role="tooltip"
-                  className="absolute top-full left-1/2 z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-card border border-border bg-surface p-4 text-sm leading-relaxed text-fg-muted shadow-pop sm:left-0 sm:translate-x-0">
+                  className="absolute top-full left-1/2 z-40 mt-2 w-80 max-w-popover -translate-x-1/2 rounded-card border border-border bg-surface p-4 text-sm leading-relaxed text-fg-muted shadow-pop sm:left-0 sm:translate-x-0">
                   <span aria-hidden className="absolute -top-1.5 left-1/2 size-3 -translate-x-1/2 rotate-45 border-t border-l border-border bg-surface sm:left-4 sm:translate-x-0" />
                   <p className="relative text-pretty">{description}</p>
                 </div>

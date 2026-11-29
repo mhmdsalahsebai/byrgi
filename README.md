@@ -1,12 +1,24 @@
 # Byrgi
 
-Self-hosted platform to deploy, manage and expose AI infrastructure on your own servers
-("Coolify + Vercel AI Gateway for AI infra"). Done so far:
-- register servers, deploy Docker apps, deploy Hugging Face models with vLLM.
-- LiteLLM gateway with per-project API keys, rate limits, usage tracking and model management
-  (list / stop / redeploy / delete, license, checksums, model cache cleanup).
-- Docker Agent (cagent) agents and Docker MCP Gateway, with a catalog UI, a per-project tool allowlist and
-  every tool call in the audit log.
+**Self-hosted AI infrastructure on servers you own.** Deploy open models with vLLM, put an OpenAI-compatible gateway with
+per-project API keys in front of them, and run agents with an allowlisted set of MCP tools, from one dashboard, CLI or
+REST API. Think "Coolify + Vercel AI Gateway, for AI infra".
+
+*Byrgi* is an Old Norse / Icelandic word for an enclosure, a protected place: your models, keys and data stay inside
+your own fence.
+
+- **Servers and deploys**: register servers (nodes dial out, no inbound SSH), deploy Docker apps and Hugging Face,
+  ModelScope, S3 or local models with vLLM (GPU or CPU), with blue/green releases and typed failures.
+- **Gateway**: LiteLLM with per-project API keys, rate limits, budgets, usage tracking and model management
+  (license gates, checksums, model cache cleanup). Hosted providers (OpenAI, Anthropic, Gemini, ...) sit behind the same keys.
+- **Agents and tools**: Docker Agent (cagent) agents and the Docker MCP Gateway, with a catalog UI, a per-project tool
+  allowlist and every tool call in the audit log.
+- **Dashboard**: accounts and roles, 2FA, one-click model templates, a playground, and an MCP server for your AI tools.
+
+Documentation: [byrgi.vercel.app/docs](https://byrgi.vercel.app/docs) · Quick start: [Run the control plane](#run-the-control-plane)
+
+> Byrgi is early software (v0.1). It works end to end on a single machine; see
+> [Status and known limitations](#status-and-known-limitations) before running it in production.
 
 ## Architecture
 
@@ -229,7 +241,7 @@ scripts/go.sh go build -o bin/ ./cmd/...
 cd web && npm install && npm run check && npm run build
 ```
 
-## Verified so far / not done yet
+## Status and known limitations
 
 The gateway was run end to end against a real `litellm:v1.83.10-stable` + Postgres with a fake TLS vLLM upstream: model
 registration and removal, chat through the gateway, project key isolation (other project's key gets 401), rpm limit (429),
@@ -237,7 +249,7 @@ limit changes, revoke (401), usage sync, the delete guard and reaping. Not verif
 - vLLM on a real GPU (`vllm/vllm-openai:v0.11.0`, `vllm serve` entrypoint), `install.sh`, Traefik domain routing/TLS.
 - Cache purge through a real agent (the job, API and UI path were exercised; the agent side has no test).
 - `byrgi.yaml` (Compose with `x-byrgi`) parsing; deploys use CLI flags / JSON API for now.
-- Dashboard login is a single shared password (users, OIDC and RBAC come later).
+- Dashboard sign-in is email and password (with 2FA); OIDC / SSO comes later.
 - Per-model token prices (so budgets and spend mean something) and max request/token size limits per key.
 - Agents with a real model: agents were tested against a fake OpenAI-compatible model (see below), not vLLM. A real model's
   tool-calling quality (vLLM needs `--enable-auto-tool-choice --tool-call-parser ...` via `--vllm-arg`) is untested.
@@ -254,5 +266,12 @@ unknown tool, missing project secret), allowing DuckDuckGo, an agent request who
 → MCP container and back, the call in the audit log, narrowing the allowlist (the running agent reconnected and only saw
 the allowed tool), node agent restart (no lost or duplicate audit rows), delete guards, one gateway per environment,
 teardown (containers, volumes and key secrets removed), and the dashboard catalog → allow form → gateway page.
-It also fixed a release race: a release sent while the previous one was still starting left the old one running; now
-every older live deployment is stopped once a newer one runs.
+
+## Contributing
+
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as
+described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)
