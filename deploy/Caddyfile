@@ -1,0 +1,24 @@
+# HTTPS in front of the control plane (compose profile "proxy").
+# One domain, certificates from Let's Encrypt, HTTP redirected to HTTPS.
+#   /api/v1/*  REST API for the CLI (admin token)
+#   /v1/*      OpenAI-compatible gateway (project API keys); LiteLLM's admin
+#              routes (/key, /model, /health, ...) are not exposed
+#   everything else: the dashboard
+# Caddy replaces any X-Forwarded-For sent by clients with the real client
+# address, which the dashboard uses for sign-in rate limits.
+{$BYRGI_DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	handle /api/v1/* {
+		reverse_proxy server:8080
+	}
+	handle /v1/* {
+		reverse_proxy litellm:4000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

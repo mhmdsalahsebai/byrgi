@@ -76,7 +76,12 @@ export const auth = betterAuth({
   advanced: {
     cookiePrefix: COOKIE_PREFIX,
     useSecureCookies: baseURL.startsWith("https://"),
-    ipAddress: { ipAddressHeaders: ["x-forwarded-for", "x-real-ip"] },
+    // Client IP for rate limits. Next.js fills X-Forwarded-For from the socket
+    // only when the request has none, and the bundled proxy (Caddy) replaces
+    // whatever a client sends, so the header holds the real address. A proxy
+    // that passes client headers through would let callers pick their IP.
+    // X-Real-IP is not used: proxies forward it from clients unchanged.
+    ipAddress: { ipAddressHeaders: ["x-forwarded-for"] },
   },
 
   plugins: [

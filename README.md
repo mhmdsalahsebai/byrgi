@@ -149,8 +149,27 @@ scripts/start.sh logs     # follow logs
 scripts/start.sh down     # stop (data stays in Docker volumes)
 ```
 
-`scripts/setup-env.sh` (run by `start.sh`) writes `deploy/.env`, which git ignores (mode 600). It fills only empty or
-`change-me` values, so re-running it never changes existing credentials:
+**On a server**, tell it the address people will use (the dashboard only accepts sign-in from that address):
+
+```bash
+scripts/start.sh --host 203.0.113.5        # plain HTTP: http://203.0.113.5:3000, gateway :4000
+scripts/start.sh --domain cp.example.com   # optional HTTPS: Caddy + Let's Encrypt on one domain
+```
+
+`--domain` is optional. It adds a Caddy container that serves the dashboard at `https://<domain>`, the gateway at
+`/v1` and the API at `/api/v1` (LiteLLM's admin routes stay internal). It needs the domain's DNS pointing at the
+server and ports 80/443 open, and can't share a machine with a node's Traefik (both use 80/443). Already have a reverse
+proxy? Skip `--domain`, point yours at ports 3000/4000/8080 and set `BYRGI_WEB_PUBLIC_URL` and
+`BYRGI_GATEWAY_PUBLIC_URL` to its addresses. With HTTPS in front you can set `BYRGI_BIND_ADDRESS=127.0.0.1` to keep the
+plain-HTTP ports private. Open port 8443 for remote nodes either way.
+
+**First admin**: on its first start the dashboard creates `BYRGI_ADMIN_EMAIL` (default `admin@byrgi.local`) with
+`BYRGI_DASHBOARD_PASSWORD` from `deploy/.env` (generated, 12+ characters). It only does this while there are no users,
+so editing those values later changes nothing. Change the password and turn on two-step verification on the Account page.
+
+`scripts/setup-env.sh` (run by `start.sh`, same `--host` / `--domain` flags) writes `deploy/.env`, which git ignores
+(mode 600). It fills only empty or `change-me` secrets, so re-running it never changes existing credentials. You can
+also fill `deploy/.env` by hand from `deploy/.env.example`; Compose refuses to start while a required secret is empty:
 
 | Key | Used for |
 |---|---|
@@ -159,6 +178,12 @@ scripts/start.sh down     # stop (data stays in Docker volumes)
 | `BYRGI_ADMIN_TOKEN` | CLI and REST API (`Authorization: Bearer`) |
 | `BYRGI_MASTER_KEY`, `LITELLM_SALT_KEY` | encrypt stored secrets; **never change them after the first start** |
 | `POSTGRES_PASSWORD`, `LITELLM_MASTER_KEY` | internal |
+| `BYRGI_WEB_PUBLIC_URL`, `BYRGI_GATEWAY_PUBLIC_URL`, `BYRGI_AGENT_PUBLIC_URL` | addresses users, clients and nodes use (set by `--host` / `--domain`) |
+| `BYRGI_DOMAIN`, `COMPOSE_PROFILES=proxy` | optional HTTPS proxy (set by `--domain`) |
+| `BYRGI_BIND_ADDRESS` | interface for ports 3000/4000/8080 (default `0.0.0.0`) |
+
+Back up `deploy/.env` together with the Docker volumes (`byrgi_pgdata`, `byrgi_serverdata` holds the node CA): the data
+can't be decrypted without the keys in `.env`.
 
 Read a value with `grep ^BYRGI_DASHBOARD_PASSWORD= deploy/.env`. To start over with new credentials, delete all data
 first (`docker compose -f deploy/compose.yaml --env-file deploy/.env down -v`), then `rm deploy/.env`: Postgres keeps
