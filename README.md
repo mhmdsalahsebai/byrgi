@@ -4,9 +4,6 @@
 per-project API keys in front of them, and run agents with an allowlisted set of MCP tools, from one dashboard, CLI or
 REST API. Think "Coolify + Vercel AI Gateway, for AI infra".
 
-*Byrgi* is an Old Norse / Icelandic word for an enclosure, a protected place: your models, keys and data stay inside
-your own fence.
-
 - **Servers and deploys**: register servers (nodes dial out, no inbound SSH), deploy Docker apps and Hugging Face,
   ModelScope, S3 or local models with vLLM (GPU or CPU), with blue/green releases and typed failures.
 - **Gateway**: LiteLLM with per-project API keys, rate limits, budgets, usage tracking and model management
