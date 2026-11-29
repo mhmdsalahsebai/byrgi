@@ -1,0 +1,7 @@
+.cache
+bin
+data
+deploy/.env
+**/.env*
+**/node_modules
+**/.next

@@ -14,3 +14,4 @@ PLAN*.md
 *.plan.md
 plans/
 .claude/plans/
+.env*.local
