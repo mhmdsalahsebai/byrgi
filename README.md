@@ -14,9 +14,6 @@ REST API. Think "Coolify + Vercel AI Gateway, for AI infra".
 
 Documentation: [byrgi.vercel.app/docs](https://byrgi.vercel.app/docs) · Quick start: [Run the control plane](#run-the-control-plane)
 
-> Byrgi is early software (v0.1). It works end to end on a single machine; see
-> [Status and known limitations](#status-and-known-limitations) before running it in production.
-
 ## Architecture
 
 ```
@@ -263,32 +260,6 @@ scripts/go.sh go test ./...
 scripts/go.sh go build -o bin/ ./cmd/...
 cd web && npm install && npm run check && npm run build
 ```
-
-## Status and known limitations
-
-The gateway was run end to end against a real `litellm:v1.83.10-stable` + Postgres with a fake TLS vLLM upstream: model
-registration and removal, chat through the gateway, project key isolation (other project's key gets 401), rpm limit (429),
-limit changes, revoke (401), usage sync, the delete guard and reaping. Not verified yet:
-- vLLM on a real GPU (`vllm/vllm-openai:v0.11.0`, `vllm serve` entrypoint), `install.sh`, Traefik domain routing/TLS.
-- Cache purge through a real agent (the job, API and UI path were exercised; the agent side has no test).
-- `byrgi.yaml` (Compose with `x-byrgi`) parsing; deploys use CLI flags / JSON API for now.
-- Dashboard sign-in is email and password (with 2FA); OIDC / SSO comes later.
-- Per-model token prices (so budgets and spend mean something) and max request/token size limits per key.
-- Agents with a real model: agents were tested against a fake OpenAI-compatible model (see below), not vLLM. A real model's
-  tool-calling quality (vLLM needs `--enable-auto-tool-choice --tool-call-parser ...` via `--vllm-arg`) is untested.
-- GitHub MCP server with a real token: the allow flow, secret mapping and gateway restart with a dummy
-  token were run, a real GitHub task was not.
-- Agents call their model directly over the project network, so their requests skip LiteLLM (no usage or limits);
-  routing agents through the gateway with a project key comes later.
-- Remote/OAuth MCP servers, MCP servers that keep state (`--long-lived`), and per-agent tool allowlists enforced by the
-  gateway (an agent's `tools` list is applied by Docker Agent, the gateway enforces the project allowlist).
-
-Agents and tools were run end to end on Fedora with the real control plane, a real node agent, `docker/mcp-gateway:v0.44.3`,
-`docker/docker-agent:1.161.0` and a fake OpenAI-compatible model: gateway deploy, catalog validation (missing secret,
-unknown tool, missing project secret), allowing DuckDuckGo, an agent request whose tool call went agent → model → gateway
-→ MCP container and back, the call in the audit log, narrowing the allowlist (the running agent reconnected and only saw
-the allowed tool), node agent restart (no lost or duplicate audit rows), delete guards, one gateway per environment,
-teardown (containers, volumes and key secrets removed), and the dashboard catalog → allow form → gateway page.
 
 ## Contributing
 
