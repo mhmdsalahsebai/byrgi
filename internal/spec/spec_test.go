@@ -28,3 +28,25 @@ func TestVLLMValidate(t *testing.T) {
 		t.Fatal("expected managed flag to be rejected")
 	}
 }
+
+func TestRequestTimeout(t *testing.T) {
+	if EffectiveRequestTimeout(0) != DefaultRequestTimeout || EffectiveRequestTimeout(90) != 90 {
+		t.Fatal("effective timeout")
+	}
+	v := VLLM{HFRepo: "Qwen/Qwen2.5-7B-Instruct"}
+	v.ApplyDefaults("llm")
+	for _, bad := range []int{-1, MaxRequestTimeout + 1} {
+		v.RequestTimeout = bad
+		if err := v.Validate(); err == nil {
+			t.Fatalf("request_timeout %d accepted", bad)
+		}
+	}
+	v.RequestTimeout = 120
+	if err := v.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	e := External{Provider: "openai", Model: "gpt-4.1-mini", KeySecret: "OPENAI_API_KEY", RequestTimeout: -5}
+	if err := e.Validate(); err == nil {
+		t.Fatal("negative request_timeout accepted for a hosted model")
+	}
+}

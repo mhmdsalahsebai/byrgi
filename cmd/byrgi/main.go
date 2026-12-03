@@ -110,12 +110,13 @@ func usage() {
   servers [add NAME]                   list servers, or get an install command for a new one
   secrets PROJECT [set NAME VALUE|-]   list or set project secrets (- reads stdin)
   deploy app   --project P --server S --name N --image IMG [--port N --domain D --env K=V --secret ENV=SECRET --model M]
-  deploy model --project P --server S --name N --repo OWNER/MODEL [--gpus N --domain D --max-model-len N --accept-license --force]
+  deploy model --project P --server S --name N --repo OWNER/MODEL [--gpus N --domain D --max-model-len N --request-timeout SEC
+               --accept-license --force]
                weights from elsewhere: --source modelscope --repo OWNER/MODEL | --hf-endpoint https://hf-mirror.com
                | --source local --local-path DIR | --source s3 --s3-url s3://BUCKET/PREFIX [--s3-endpoint URL
                --s3-region R --s3-access-key-secret NAME --s3-secret-key-secret NAME]
   deploy external --project P --name N --provider openai|anthropic|gemini|... --external-model ID
-               [--key-secret NAME --api-base URL]   hosted model through the gateway (no server)
+               [--key-secret NAME --api-base URL --request-timeout SEC]   hosted model through the gateway (no server)
   services [--project P]               list services
   status SERVICE_ID                    show deployments and events
   stop SERVICE_ID | redeploy SERVICE_ID
@@ -428,6 +429,7 @@ func deploy(args []string) error {
 	extModel := fs.String("external-model", "", "the provider's model id, e.g. gpt-4.1-mini")
 	keySecret := fs.String("key-secret", "", "project secret holding the provider API key")
 	apiBase := fs.String("api-base", "", "provider base URL (required for openai-compatible)")
+	reqTimeout := fs.Int("request-timeout", 0, "model/external: seconds the gateway waits for the model before failing a request (default 600)")
 	// mcp gateway
 	blockNet := fs.Bool("block-network", false, "MCP servers may only reach the hosts their catalog entry allows")
 	// agent
@@ -480,7 +482,8 @@ func deploy(args []string) error {
 		body["agent"] = map[string]any{"image": *img, "model": *agentModel, "mcp": *mcpGW, "instruction": *instruction,
 			"description": *description, "tools": tools, "max_iterations": *maxIter, "tool_approval": *approval, "domain": *domain}
 	} else if kind == "external" {
-		body["external"] = map[string]any{"provider": *provider, "model": *extModel, "key_secret": *keySecret, "api_base": *apiBase}
+		body["external"] = map[string]any{"provider": *provider, "model": *extModel, "key_secret": *keySecret, "api_base": *apiBase,
+			"request_timeout": *reqTimeout}
 	} else {
 		if *cpu {
 			*gpus = 0
@@ -488,7 +491,7 @@ func deploy(args []string) error {
 		v := map[string]any{"source": *source, "hf_repo": *repo, "revision": *revision, "hf_endpoint": *hfEndpoint,
 			"local_path": *localPath, "gpu_count": *gpus, "cpu": *cpu, "domain": *domain,
 			"max_model_len": *maxLen, "gpu_memory_utilization": *util, "license_ack": *accept,
-			"hf_token_secret": *hfToken, "extra_args": extra}
+			"hf_token_secret": *hfToken, "extra_args": extra, "request_timeout": *reqTimeout}
 		if *s3URL != "" {
 			v["source"] = "s3"
 			v["s3"] = map[string]any{"url": *s3URL, "endpoint": *s3Endpoint, "region": *s3Region,

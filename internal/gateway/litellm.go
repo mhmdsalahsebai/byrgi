@@ -103,6 +103,10 @@ type Model struct {
 	// upstream serving Served (vLLM).
 	Upstream string
 	Hash     string // Byrgi config hash, stored in model_info to detect drift
+	// Timeout (seconds) fails a request the upstream does not answer, so a
+	// stalled model returns an error instead of hanging the client. 0 leaves
+	// LiteLLM's default (6000 s).
+	Timeout int
 }
 
 type modelInfo struct {
@@ -122,6 +126,11 @@ func (c *Client) AddModel(ctx context.Context, m Model) error {
 	}
 	if m.APIKey != "" {
 		params["api_key"] = m.APIKey
+	}
+	if m.Timeout > 0 {
+		// LiteLLM uses stream_timeout for streaming requests and timeout otherwise.
+		params["timeout"] = m.Timeout
+		params["stream_timeout"] = m.Timeout
 	}
 	return c.do(ctx, http.MethodPost, "/model/new", map[string]any{
 		"model_name":     m.Name,

@@ -18,6 +18,8 @@ type External struct {
 	// KeySecret names the project secret holding the provider API key. It
 	// belongs to the user (never generated or deleted by Byrgi).
 	KeySecret string `json:"key_secret,omitempty"`
+	// RequestTimeout: see VLLM.RequestTimeout.
+	RequestTimeout int `json:"request_timeout,omitempty"`
 }
 
 // Provider describes a hosted provider LiteLLM can call.
@@ -87,6 +89,9 @@ func (e *External) Validate() error {
 	}
 	if e.KeySecret != "" && !secretRe.MatchString(e.KeySecret) {
 		errs = append(errs, fmt.Errorf("invalid secret name %q", e.KeySecret))
+	}
+	if err := validateRequestTimeout(e.RequestTimeout); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }

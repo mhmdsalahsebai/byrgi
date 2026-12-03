@@ -87,6 +87,32 @@ type VLLM struct {
 	LicenseAck           bool     `json:"license_ack,omitempty"`
 	// CPU runs the model without GPUs (gpu_count must be 0).
 	CPU bool `json:"cpu,omitempty"`
+	// RequestTimeout is how many seconds the gateway waits for the model
+	// before failing a request; 0 means DefaultRequestTimeout.
+	RequestTimeout int `json:"request_timeout,omitempty"`
+}
+
+// DefaultRequestTimeout (seconds) applies to models without request_timeout.
+// LiteLLM's own default is 6000 s, long enough for a stalled model to hold
+// clients for over an hour.
+const DefaultRequestTimeout = 600
+
+// MaxRequestTimeout caps request_timeout at one hour.
+const MaxRequestTimeout = 3600
+
+// EffectiveRequestTimeout returns t, or the default when t is 0.
+func EffectiveRequestTimeout(t int) int {
+	if t <= 0 {
+		return DefaultRequestTimeout
+	}
+	return t
+}
+
+func validateRequestTimeout(t int) error {
+	if t < 0 || t > MaxRequestTimeout {
+		return fmt.Errorf("request_timeout must be 1-%d seconds (0 = default %d)", MaxRequestTimeout, DefaultRequestTimeout)
+	}
+	return nil
 }
 
 func (a *App) Validate() error {
@@ -238,6 +264,9 @@ func (v *VLLM) Validate() error {
 	}
 	if v.HFTokenSecret != "" && !secretRe.MatchString(v.HFTokenSecret) {
 		errs = append(errs, errors.New("invalid hf_token_secret name"))
+	}
+	if err := validateRequestTimeout(v.RequestTimeout); err != nil {
+		errs = append(errs, err)
 	}
 	for _, a := range v.ExtraArgs {
 		for _, b := range blockedArgs {

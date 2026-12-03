@@ -112,3 +112,23 @@ func TestAddHostedModel(t *testing.T) {
 		t.Fatal("api_base must be omitted so LiteLLM uses the provider default")
 	}
 }
+
+func TestAddModelTimeout(t *testing.T) {
+	c, calls := fake(t, 200, `{}`)
+	if err := c.AddModel(context.Background(), Model{ID: "svc1", Name: "demo/llm", Served: "llm", APIBase: "https://llm.example.com/v1", Timeout: 120}); err != nil {
+		t.Fatal(err)
+	}
+	p := (*calls)[0].body["litellm_params"].(map[string]any)
+	if p["timeout"] != float64(120) || p["stream_timeout"] != float64(120) {
+		t.Fatalf("a stalled upstream must time out: params %v", p)
+	}
+
+	c, calls = fake(t, 200, `{}`)
+	if err := c.AddModel(context.Background(), Model{ID: "svc1", Name: "demo/llm", Served: "llm"}); err != nil {
+		t.Fatal(err)
+	}
+	p = (*calls)[0].body["litellm_params"].(map[string]any)
+	if _, ok := p["timeout"]; ok {
+		t.Fatalf("zero timeout must be omitted: params %v", p)
+	}
+}

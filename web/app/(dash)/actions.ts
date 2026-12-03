@@ -193,6 +193,7 @@ export async function deploy(_: FormState, formData: FormData): Promise<FormStat
       gpu_count: formData.get("cpu") === "on" ? 0 : num("gpu_count") || 1,
       domain: str("domain"),
       max_model_len: num("max_model_len"),
+      request_timeout: num("request_timeout"),
       gpu_memory_utilization: num("gpu_memory_utilization"),
       hf_token_secret: str("hf_token_secret"),
       license_ack: formData.get("license_ack") === "on",
@@ -200,7 +201,8 @@ export async function deploy(_: FormState, formData: FormData): Promise<FormStat
     };
   } else if (kind === "external") {
     delete body.server_id;
-    body.external = { provider: str("provider"), model: str("external_model"), key_secret: str("key_secret"), api_base: str("api_base") };
+    body.external = { provider: str("provider"), model: str("external_model"), key_secret: str("key_secret"), api_base: str("api_base"),
+      request_timeout: num("request_timeout") };
   } else if (kind === "mcp") {
     body.mcp = { block_network: formData.get("block_network") === "on" };
   } else if (kind === "agent") {

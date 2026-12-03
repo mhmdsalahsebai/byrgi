@@ -266,6 +266,9 @@ export function DeployForm({ kind, projects, selected, servers, models = [], gat
                 <Input name="api_base" defaultValue={v.api_base} placeholder={provider?.needs_base ? "http://my-llm:8000/v1" : "provider default"}
                   required={provider?.needs_base} />
               </Field>
+              <Field label="Request timeout" hint="seconds before the gateway gives up on a request">
+                <Input name="request_timeout" defaultValue={v.request_timeout} type="number" min={1} max={3600} placeholder="600" />
+              </Field>
             </Grid>
             <p className="text-sm text-fg-muted">
               Nothing runs on your servers. The gateway calls the provider with the key from the project secret, so project API keys,
@@ -341,6 +344,9 @@ export function DeployForm({ kind, projects, selected, servers, models = [], gat
               </Field>
               <Field label="GPU memory utilization">
                 <Input name="gpu_memory_utilization" defaultValue={v.gpu_memory_utilization} type="number" step="0.01" min={0.1} max={0.98} placeholder="0.90" />
+              </Field>
+              <Field label="Request timeout" hint="seconds before the gateway gives up on a request">
+                <Input name="request_timeout" defaultValue={v.request_timeout} type="number" min={1} max={3600} placeholder="600" />
               </Field>
             </Grid>
             <Checkbox name="cpu" defaultChecked={v.cpu === "on"} label="Run on CPU"

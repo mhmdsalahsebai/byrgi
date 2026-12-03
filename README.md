@@ -82,6 +82,11 @@ LiteLLM runs next to the API (`deploy/compose.yaml`) and is the only public way 
   project network (re-checked with each heartbeat, since recreating the container drops its networks) and reports it;
   the reconciler then registers models without a domain at `http://<container>:8000/v1`. This joins the gateway to
   every project's network, like Traefik, so use it only on a single-machine setup.
+- **Timeouts**: every model (self-hosted or hosted) is registered with a request timeout, `request_timeout` in its spec
+  (`--request-timeout` in the CLI), 600 s by default, at most 3600 s. A model that accepts a request and then stalls
+  returns a timeout error to the client instead of holding the connection for LiteLLM's default of 6000 s. Changing the
+  value re-registers the model. Node health checks only see crashed or missing containers, so the timeout is what
+  catches a vLLM process that is up but no longer answering.
 - **API keys** belong to a project and may call only that project's models; the reconciler updates every key's model list
   as models come and go. Keys always include the placeholder model `byrgi-no-models`, because LiteLLM treats an empty
   list as "all models". Raw keys are shown once; Byrgi and LiteLLM store the same SHA-256 hash.

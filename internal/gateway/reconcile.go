@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -173,7 +174,8 @@ func (r *Reconciler) desiredModels(ctx context.Context) ([]desiredModel, error) 
 			continue
 		}
 		d.APIKey = key
-		d.Hash = hashStrings(d.Name, d.APIBase, d.Served, d.APIKey)
+		d.Timeout = spec.EffectiveRequestTimeout(v.RequestTimeout)
+		d.Hash = hashStrings(d.Name, d.APIBase, d.Served, d.APIKey, strconv.Itoa(d.Timeout))
 		out = append(out, d)
 	}
 	return out, nil
@@ -229,7 +231,8 @@ func (r *Reconciler) desiredExternal(ctx context.Context) ([]desiredModel, error
 			}
 			d.APIKey = key
 		}
-		d.Hash = hashStrings(d.Name, d.Upstream, d.APIBase, d.APIKey)
+		d.Timeout = spec.EffectiveRequestTimeout(e.RequestTimeout)
+		d.Hash = hashStrings(d.Name, d.Upstream, d.APIBase, d.APIKey, strconv.Itoa(d.Timeout))
 		out = append(out, d)
 	}
 	return out, nil
